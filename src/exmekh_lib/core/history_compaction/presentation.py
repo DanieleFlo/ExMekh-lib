@@ -116,6 +116,8 @@ class CompactionPresenter:
             "score": score,
             "recoverable": candidate.recoverable,
         }
+        if facts := candidate.file_inspection_facts():
+            result["file_inspection"] = facts
         if candidate.used_tools:
             result["used-tools"] = [
                 reference.to_dict() for reference in candidate.used_tools

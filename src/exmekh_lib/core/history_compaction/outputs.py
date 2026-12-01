@@ -2,7 +2,9 @@
 
 from collections.abc import Callable
 from dataclasses import dataclass, replace
+from xml.etree import ElementTree as ET
 
+from exmekh_lib.config.default_capabilities import DEFAULT_CAPABILITIES
 from exmekh_lib.config.history_compaction import HISTORY_COMPACTION
 from exmekh_lib.core.cache.output_file_workspace import OutputFileWorkspace
 from exmekh_lib.core.cache.tool_call_record import ToolCallRecord
@@ -13,6 +15,7 @@ from exmekh_lib.core.models.tool_output_reference import ToolOutputReference
 from exmekh_lib.core.models.xml_header import XmlHeader
 from exmekh_lib.core.tool_calls.output_view import ToolOutputView
 from exmekh_lib.interfaces.tokenizer import Tokenizer
+from exmekh_lib.utils.xml import read_text_element
 
 
 @dataclass(frozen=True, slots=True)
@@ -37,6 +40,50 @@ class OutputCandidate:
             external=result.external_output,
             recoverable=self.recoverable or result.external_output is not None,
         )
+
+    def file_inspection_facts(self) -> dict[str, str | bool | int]:
+        """Keep the result and file identity even when the body is summarized."""
+        if self.name not in (
+            DEFAULT_CAPABILITIES.inspect_file,
+            DEFAULT_CAPABILITIES.read_file,
+        ):
+            return {}
+        try:
+            result = ET.fromstring(self.body)
+        except ET.ParseError:
+            return {}
+        if result.tag != "tool-result":
+            return {}
+        facts: dict[str, str | bool | int] = {}
+        for field in (
+            "ok",
+            "path",
+            "format",
+            "analysis_status",
+            "total_lines",
+            "size_bytes",
+            "error_code",
+            "error",
+            "start_index",
+            "end_index",
+        ):
+            element = result.find(field)
+            if element is None:
+                continue
+            try:
+                value = read_text_element(element)
+            except (ValueError, UnicodeError):
+                continue
+            match element.get("type"):
+                case "boolean" if value in ("true", "false"):
+                    facts[field] = value == "true"
+                case "integer" if (
+                    value.isascii() and value.isdecimal() and len(value) <= 20
+                ):
+                    facts[field] = int(value)
+                case "string" if len(value) <= 1024:
+                    facts[field] = value
+        return facts
 
     def preview(self, tokenizer: Tokenizer) -> dict[str, object]:
         limit = HISTORY_COMPACTION.preview_tokens

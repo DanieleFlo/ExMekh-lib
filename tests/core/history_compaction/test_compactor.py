@@ -197,6 +197,95 @@ def test_scoring_many_outputs_fits_the_remaining_context_without_dropping_entrie
     assert history.dump_history() == before
 
 
+def test_active_file_work_keeps_manifest_and_completed_inspection_at_low_scores(
+    tmp_path,
+):
+    provider = CompactionProvider(score=1)
+    with SessionCache(tmp_path / "cache") as session:
+        cache = NodeCache("node", session)
+        files = OutputFileWorkspace(
+            lambda: cache, tmp_path, ToolOutputSettings(max_tokens=5)
+        )
+        preparer = ToolOutputPreparer(provider.get_tokenizer(), files)
+        exported = preparer.prepare(
+            ToolOutputPresentation(
+                ToolOutputReference("read-web-page", "download"),
+                PreformattedToolResult("first line\n" * 40),
+            )
+        )
+        manifest = exported.external_output
+        assert manifest is not None
+        history = MessageHistory(
+            [
+                SystemMessage("system"),
+                UserMessage("Use the updated inspection tool"),
+                *output_batch(
+                    manifest.render(),
+                    name="read-web-page",
+                    output_id="download",
+                    external_output=manifest,
+                ),
+                *output_batch(
+                    '<tool-result type="object"><ok type="boolean">true</ok>'
+                    '<analysis_status type="string">complete</analysis_status>'
+                    '<total_lines type="integer">40</total_lines></tool-result>',
+                    call_id="inspect",
+                    output_id="inspection",
+                    name="inspect-file",
+                ),
+            ]
+        )
+        result = HistoryCompactor(provider, files=files).compact(history)
+    outputs = compacted_payload(result.history.get_history()[-1])["outputs"]
+    assert outputs[0]["files"]["files"][0]["path"] == manifest.files[0].path
+    assert outputs[1]["representation"] == "reference"
+    assert outputs[1]["file_inspection"] == {
+        "ok": True,
+        "analysis_status": "complete",
+        "total_lines": 40,
+    }
+    assert provider.summary_requests == []
+
+
+def test_file_inspection_facts_ignores_malformed_and_unsupported_entries():
+    provider = CompactionProvider(score=1)
+    history = MessageHistory(
+        [
+            SystemMessage("system"),
+            UserMessage("Inspect files"),
+            *output_batch(
+                "<not-closed",
+                call_id="broken-xml",
+                output_id="broken-xml",
+                name="inspect-file",
+            ),
+            *output_batch(
+                "<other><ok type=\"boolean\">true</ok></other>",
+                call_id="wrong-root",
+                output_id="wrong-root",
+                name="inspect-file",
+            ),
+            *output_batch(
+                '<tool-result type="object">'
+                '<path type="string" encoding="base64">***invalid***</path>'
+                '<ok type="boolean">maybe</ok>'
+                '<total_lines type="integer">abc</total_lines>'
+                f'<error type="string">{"x" * 1025}</error>'
+                '<start_index type="integer">1</start_index>'
+                "</tool-result>",
+                call_id="partial-read",
+                output_id="partial-read",
+                name="read-file",
+            ),
+        ]
+    )
+    result = HistoryCompactor(provider).compact(history)
+    outputs = compacted_payload(result.history.get_history()[-1])["outputs"]
+    assert "file_inspection" not in outputs[0]
+    assert "file_inspection" not in outputs[1]
+    assert outputs[2]["file_inspection"] == {"start_index": 1}
+
+
 def test_reused_call_and_output_ids_have_independent_scores_per_message():
     provider = CompactionProvider(score=9)
     provider.score_transform = lambda scores: {
