@@ -132,9 +132,9 @@ def test_physical_lines_match_inspection(tmp_path, raw, filename, expected):
         result = read_file(tmp_path, filename, start_index=1, end_index=len(expected))
     assert (result["start_index"], result["end_index"]) == (1, len(expected))
     assert result["total_lines"] == report["total_lines"] == len(expected)
-    assert result["lines"] == [
-        {"line": number, "text": text} for number, text in enumerate(expected, 1)
-    ]
+    assert result["content"] == "\n".join(
+        f"{number}: {text}" for number, text in enumerate(expected, 1)
+    )
     assert "digest" not in stringify_tool_result(report)
 
 
@@ -244,10 +244,7 @@ def test_successful_visible_analysis_is_reused_without_synthetic_calls(
         ],
     )
     assert node.run("read").get_message() == "done"
-    assert result_for(provider.requests[-1], "first")["lines"] == [
-        {"line": 2, "text": "two"},
-        {"line": 3, "text": "three"},
-    ]
+    assert result_for(provider.requests[-1], "first")["content"] == "2: two\n3: three"
     assert result_for(provider.requests[-1], "second")["ok"]
     assert len(provider.requests) == 4
     assert (
@@ -289,9 +286,7 @@ def test_missing_analysis_appends_error_and_real_inspection_before_new_indices(
     assert auto.function == FunctionCall("inspect-file", {"path": text_file.name})
     assert auto.id != "read"
     assert parse_tool_result(tail[3].get_message())["total_lines"] == 3
-    assert result_for(provider.requests[-1], "retry")["lines"] == [
-        {"line": 3, "text": "three"}
-    ]
+    assert result_for(provider.requests[-1], "retry")["content"] == "3: three"
     prefix = provider.requests[1].get_messages()
     assert [m.message_dump() for m in request.get_messages()[: len(prefix)]] == [
         m.message_dump() for m in prefix
@@ -320,9 +315,7 @@ def test_same_size_content_change_invalidates_hash(tmp_path, text_file):
     )
     node.run("read")
     assert result_for(provider.requests[3], "read")["ok"] is False
-    assert result_for(provider.requests[-1], "retry")["lines"] == [
-        {"line": 1, "text": "new"}
-    ]
+    assert result_for(provider.requests[-1], "retry")["content"] == "1: new"
     assert_paired(provider.requests[-1].get_messages())
 
 
@@ -671,9 +664,7 @@ def test_unseen_sibling_inspection_does_not_authorize_indices(tmp_path, text_fil
         result_for(provider.requests[2], "read")["error_kind"]
         == "file_inspection_required"
     )
-    assert result_for(provider.requests[-1], "retry")["lines"] == [
-        {"line": 2, "text": "two"}
-    ]
+    assert result_for(provider.requests[-1], "retry")["content"] == "2: two"
     assert_paired(provider.requests[-1].get_messages())
 
 

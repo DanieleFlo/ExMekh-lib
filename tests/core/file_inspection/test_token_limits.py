@@ -89,9 +89,9 @@ def test_read_plan_covers_physical_lines_with_the_read_budget(tmp_path):
     assert plan == {
         "max_tokens": 4,
         "ranges": [
-            {"start_index": 1, "end_index": 2, "tokens": 4},
+            {"start_index": 1, "end_index": 1, "tokens": 2},
         ],
-        "next_line": 3,
+        "next_line": 2,
     }
     oversized = inspect_file(tmp_path, "notes.txt", read_from_line=3, **options)[
         "read_plan"
@@ -103,7 +103,8 @@ def test_read_plan_covers_physical_lines_with_the_read_budget(tmp_path):
     tail = inspect_file(tmp_path, "notes.txt", read_from_line=4, **options)["read_plan"]
     assert tail == {
         "max_tokens": 4,
-        "ranges": [{"start_index": 4, "end_index": 5, "tokens": 1}],
+        "ranges": [{"start_index": 4, "end_index": 4, "tokens": 0}],
+        "next_line": 5,
     }
     with file_read_context((inspection.evidence,)):
         for entry in plan["ranges"] + oversized["ranges"] + tail["ranges"]:
@@ -115,16 +116,135 @@ def test_read_plan_covers_physical_lines_with_the_read_budget(tmp_path):
 
 def test_read_plan_prefers_a_nearby_section_boundary(tmp_path):
     (tmp_path / "notes.md").write_text("# A\n1234\n# B\n1234\n# C\n1234\n")
+    tokenizer = StubTokenizer()
+    full_two = inspect_file(tmp_path, "notes.md")
+    with file_read_context((full_two.evidence,)):
+        three_lines_tokens = tokenizer.count_tokens(
+            stringify_tool_result(read_file(tmp_path, "notes.md", 1, 3))
+        )
     report = inspect_file(
         tmp_path,
         "notes.md",
+        tokenizer=tokenizer,
         max_items=1,
-        output_settings=ToolOutputSettings(max_tokens=13),
+        output_settings=ToolOutputSettings(max_tokens=three_lines_tokens),
     )
+    with file_read_context((report.evidence,)):
+        two_lines_tokens = tokenizer.count_tokens(
+            stringify_tool_result(read_file(tmp_path, "notes.md", 1, 2))
+        )
     assert report["read_plan"]["ranges"] == [
-        {"start_index": 1, "end_index": 2, "tokens": 8},
+        {"start_index": 1, "end_index": 2, "tokens": two_lines_tokens},
     ]
     assert report["read_plan"]["next_line"] == 3
+
+    # A boundary after a tiny first line is skipped instead of producing a tiny read.
+    (tmp_path / "tiny_head.md").write_text(
+        "# A\n# B " + "x" * 180 + "\n" + "y" * 250 + "\n"
+    )
+    tiny_head = inspect_file(
+        tmp_path,
+        "tiny_head.md",
+        tokenizer=tokenizer,
+        max_items=1,
+        output_settings=ToolOutputSettings(max_tokens=three_lines_tokens + 200),
+    )
+    assert tiny_head["read_plan"]["ranges"][0]["end_index"] == 2
+
+
+def test_read_plan_and_executor_enforce_rendered_xml_budget_for_multiline_reads(
+    tmp_path, monkeypatch
+):
+    lines = [f"<tag>{i}</tag> value={i}" for i in range(1, 30)]
+    (tmp_path / "xml_dump.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    tokenizer = StubTokenizer()
+    max_tokens = 800
+    inspection = inspect_file(
+        tmp_path,
+        "xml_dump.txt",
+        tokenizer=tokenizer,
+        output_settings=ToolOutputSettings(max_tokens=max_tokens),
+    )
+    plan = inspection["read_plan"]
+    first = plan["ranges"][0]
+    assert plan["next_line"] == first["end_index"] + 1
+    assert first["end_index"] > first["start_index"]
+    assert first["tokens"] <= max_tokens
+    with file_read_context((inspection.evidence,)):
+        planned_read = read_file(
+            tmp_path, "xml_dump.txt", first["start_index"], first["end_index"]
+        )
+        oversized_read = read_file(tmp_path, "xml_dump.txt", 1, len(lines))
+    assert tokenizer.count_tokens(stringify_tool_result(planned_read)) == first["tokens"]
+    assert tokenizer.count_tokens(stringify_tool_result(oversized_read)) > max_tokens
+
+    provider = SequenceProvider(
+        [
+            AssistantMessage(
+                None,
+                tool_calls=[ToolCall("files", FunctionCall("file-processing", {}))],
+            ),
+            AssistantMessage(
+                None,
+                tool_calls=[
+                    ToolCall("inspect", FunctionCall("inspect-file", {"path": "xml_dump.txt"}))
+                ],
+            ),
+            AssistantMessage(
+                None,
+                tool_calls=[
+                    ToolCall(
+                        "read-planned",
+                        FunctionCall(
+                            "read-file",
+                            {
+                                "path": "xml_dump.txt",
+                                "start_index": first["start_index"],
+                                "end_index": first["end_index"],
+                            },
+                        ),
+                    ),
+                    ToolCall(
+                        "read-oversized",
+                        FunctionCall(
+                            "read-file",
+                            {
+                                "path": "xml_dump.txt",
+                                "start_index": 1,
+                                "end_index": len(lines),
+                            },
+                        ),
+                    ),
+                ],
+            ),
+            AssistantMessage(
+                None,
+                tool_calls=[
+                    ToolCall("exit", FunctionCall("exit_agent", {"text": "done", "items": []}))
+                ],
+            ),
+            AssistantMessage("done"),
+        ],
+        tokenizer=tokenizer,
+    )
+    node = Node(
+        name_hds="main",
+        default_capabilities=DefaultCapabilities(include={"main"}),
+    )
+    monkeypatch.setenv("EXMEKH_LIB_TOOL_OUTPUT_MAX_TOKENS", str(max_tokens))
+    node.initialize(provider, work_root=tmp_path)
+    assert node.run("Read xml dump").get_message() == "done"
+
+    tool_replies = {
+        message.get_tool_call_id(): message
+        for message in provider.requests[-2].get_messages()
+        if hasattr(message, "get_tool_call_id")
+    }
+    assert tool_replies["read-planned"].get_external_output() is None
+    assert "1: <tag>1</tag> value=1" in parse_tool_result(
+        tool_replies["read-planned"].get_message()
+    )["content"]
+    assert tool_replies["read-oversized"].get_external_output() is not None
 
 
 def test_read_plan_handles_empty_and_unreadable_text(tmp_path):
@@ -166,13 +286,13 @@ def test_tight_report_budget_keeps_an_actionable_read(tmp_path):
 
     assert tokenizer.count_tokens(stringify_tool_result(report)) <= 750
     assert report["total_lines"] == 3
-    assert report["read_plan"]["ranges"] == [
-        {"start_index": 1, "end_index": 3, "tokens": 13}
-    ]
     with file_read_context((report.evidence,)):
-        assert (
-            read_file(tmp_path, "notes.txt", 1, 3).selected_text() == "one\ntwo\nthree"
-        )
+        read_report = read_file(tmp_path, "notes.txt", 1, 3)
+    expected_tokens = tokenizer.count_tokens(stringify_tool_result(read_report))
+    assert report["read_plan"]["ranges"] == [
+        {"start_index": 1, "end_index": 3, "tokens": expected_tokens}
+    ]
+    assert read_report.selected_text() == "one\ntwo\nthree"
 
 
 def test_exact_symbol_read_plan_stops_at_the_symbol_end(tmp_path):

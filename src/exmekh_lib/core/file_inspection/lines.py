@@ -2,7 +2,7 @@
 
 import re
 from bisect import bisect_right
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 
 from exmekh_lib.config.file_inspection import FILE_INSPECTION_TEXT
 
@@ -50,3 +50,10 @@ def physical_lines(text: str) -> list[str]:
 def selected_line_text(lines: Iterable[str]) -> str:
     """Join a text read's physical lines for output budgeting."""
     return "\n".join(lines)
+
+
+def format_numbered_lines(lines: Sequence[str], start_index: int) -> str:
+    """Format inclusive 1-based physical lines compactly for model-facing reads."""
+    return "\n".join(
+        f"{number}: {line}" for number, line in enumerate(lines, start_index)
+    )

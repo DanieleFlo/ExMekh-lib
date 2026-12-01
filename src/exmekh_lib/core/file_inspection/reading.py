@@ -153,20 +153,7 @@ def _read_line_range(
             FILE_INSPECTION_TEXT.line_range_outside_file.format(total_lines=len(lines)),
             code="range_out_of_bounds",
         )
-    return ReadReport(
-        {
-            "ok": True,
-            "path": snapshot.relative_path,
-            "encoding": encoding,
-            "start_index": start_index,
-            "end_index": end_index,
-            "total_lines": len(lines),
-            "lines": [
-                {"line": number, "text": lines[number - 1]}
-                for number in range(start_index, end_index + 1)
-            ]
-            if lines
-            else [],
-        },
-        snapshot,
+    selected = lines[start_index - 1 : end_index] if lines else []
+    return ReadReport.for_lines(
+        snapshot, encoding, selected, start_index, end_index, len(lines)
     )

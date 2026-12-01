@@ -422,8 +422,9 @@ class ToolCallExecutor:
             failed=outcome.delivery_failed,
             external_output=output.external_output(),
         )
-        # File reads measure selected text, excluding XML line labels and framing.
-        budget_text = result.selected_text() if isinstance(result, ReadReport) else None
+        budget_text = (
+            result.output_budget_text() if isinstance(result, ReadReport) else None
+        )
         execution_result = self._prepare_result(
             execution_result, budget_text=budget_text
         )

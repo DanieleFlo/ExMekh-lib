@@ -54,7 +54,11 @@ def inspect_file(
     page = analysis.index.select(max_items=max_items, offset=offset, query=query)
     output_limit = (output_settings or ToolOutputSettings.from_environment()).max_tokens
     read_plan = _plan_reads(
-        analysis, page, read_from_line, TokenTextBudget(tokenizer, output_limit)
+        snapshot.relative_path,
+        analysis,
+        page,
+        read_from_line,
+        TokenTextBudget(tokenizer, output_limit),
     )
     report_budget = TokenTextBudget(
         tokenizer,
@@ -69,6 +73,7 @@ def inspect_file(
 
 
 def _plan_reads(
+    path: str,
     analysis: Analysis,
     page: RegionPage,
     start_line: int | None,
@@ -94,6 +99,7 @@ def _plan_reads(
         if start_line is None or match.start_line <= start_line <= match.end_line:
             start_line = start_line or match.start_line
             end_line = match.end_line
+    encoding = str(analysis.details.get("encoding") or "utf-8")
     return build_read_plan(
         lines,
         analysis.index.line_boundaries(),
@@ -101,6 +107,8 @@ def _plan_reads(
         end_line,
         analysis.index.settings.read_ranges_per_page,
         budget,
+        path=path,
+        encoding=encoding,
     )
 
 

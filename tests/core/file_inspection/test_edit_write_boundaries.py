@@ -100,14 +100,17 @@ def test_second_commit_failure_reports_the_first_commit_and_keeps_second_file(
     assert not list(tmp_path.glob(FILE_EDITING.temporary_file_prefix + "*"))
 
 
-@pytest.mark.parametrize("lines", [None, [1], [{"text": 1}]])
-def test_read_report_does_not_invent_text_for_malformed_lines(tmp_path, lines):
+def test_read_report_owns_selected_text_and_output_budget_policy(tmp_path):
     path = tmp_path / "text.txt"
-    path.write_text("text")
-    report = ReadReport(
-        {"lines": lines}, read_snapshot(tmp_path, path.name, FILE_INSPECTION)
-    )
-    assert report.selected_text() is None
+    path.write_text("one\ntwo\n")
+    snapshot = read_snapshot(tmp_path, path.name, FILE_INSPECTION)
+    assert ReadReport({"content": "1: one"}, snapshot).selected_text() is None
+    single = ReadReport.for_lines(snapshot, "utf-8", ["one"], 1, 1, 2)
+    assert single.selected_text() == "one"
+    assert single.output_budget_text() == "one"
+    multi = ReadReport.for_lines(snapshot, "utf-8", ["one", "two"], 1, 2, 2)
+    assert multi.selected_text() == "one\ntwo"
+    assert multi.output_budget_text() is None
 
 
 def test_empty_file_requires_one_empty_old_body_and_ids_cannot_repeat():

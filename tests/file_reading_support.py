@@ -132,7 +132,7 @@ def verify_read_client_flow(requests, node, fixture: ReadFixture):
     assert result["path"] == fixture.path.name
     images = []
     if fixture.path.suffix == ".txt":
-        assert result["lines"] == [{"line": 2, "text": fixture.answer}]
+        assert result["content"] == f"2: {fixture.answer}"
         assert message.get_attachments() is None
     else:
         images = _verify_visual_read(history, message, result, fixture)

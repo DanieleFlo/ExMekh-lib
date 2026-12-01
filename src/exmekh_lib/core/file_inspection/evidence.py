@@ -1,11 +1,12 @@
 """Private proof of the exact bytes and report produced by an inspection."""
 
+from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 
 from exmekh_lib.utils.xml import stringify_tool_result
 
-from .lines import selected_line_text
+from .lines import format_numbered_lines, selected_line_text
 from .workspace import FileSnapshot
 
 
@@ -53,18 +54,72 @@ class InspectionReport(dict[str, object]):
 class ReadReport(InspectionReport):
     """Successful text reading, with proof of the snapshot actually delivered."""
 
-    def __init__(self, report: dict[str, object], snapshot: FileSnapshot) -> None:
+    def __init__(
+        self,
+        report: dict[str, object],
+        snapshot: FileSnapshot,
+        *,
+        selected_text: str | None = None,
+    ) -> None:
         super().__init__(report, snapshot)
+        self._selected_text = selected_text
         self._evidence = replace(
             self._evidence, source="read", readable=True, successful=True
         )
 
+    @staticmethod
+    def text_payload(
+        path: str,
+        encoding: str,
+        lines: Sequence[str],
+        start_index: int,
+        end_index: int,
+        total_lines: int,
+    ) -> dict[str, object]:
+        """Build the exact structured payload serialized by read-file for a line range."""
+        return {
+            "ok": True,
+            "path": path,
+            "encoding": encoding,
+            "start_index": start_index,
+            "end_index": end_index,
+            "total_lines": total_lines,
+            "content": format_numbered_lines(lines, start_index) if lines else "",
+        }
+
+    @classmethod
+    def for_lines(
+        cls,
+        snapshot: FileSnapshot,
+        encoding: str,
+        lines: Sequence[str],
+        start_index: int,
+        end_index: int,
+        total_lines: int,
+    ) -> "ReadReport":
+        """Construct a text read report together with its unlabelled selected text."""
+        return cls(
+            cls.text_payload(
+                snapshot.relative_path,
+                encoding,
+                lines,
+                start_index,
+                end_index,
+                total_lines,
+            ),
+            snapshot,
+            selected_text=selected_line_text(lines) if lines else "",
+        )
+
     def selected_text(self) -> str | None:
         """Text delivered by the read, without presentation metadata or line labels."""
-        lines = self.get("lines", [])
-        if not isinstance(lines, list) or any(
-            not isinstance(item, dict) or not isinstance(item.get("text"), str)
-            for item in lines
-        ):
-            return None
-        return selected_line_text(item["text"] for item in lines)
+        return self._selected_text
+
+    def output_budget_text(self) -> str | None:
+        """Use raw line text only for single-line reads so exact exported chunks stay readable."""
+        return self._selected_text if self._is_single_line() else None
+
+    def _is_single_line(self) -> bool:
+        start = self.get("start_index")
+        end = self.get("end_index")
+        return type(start) is int and type(end) is int and start == end
