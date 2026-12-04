@@ -1,4 +1,5 @@
-from unittest.mock import Mock
+from contextlib import nullcontext
+from unittest.mock import MagicMock, Mock
 
 import pytest
 
@@ -67,7 +68,8 @@ def test_stream_printer_starts_a_new_section_after_tool_execution(capsys) -> Non
 
 def test_cli_starts_without_a_child_by_default(monkeypatch) -> None:
     monkeypatch.delenv("EXMEKH_LIB_CHILD_HDS", raising=False)
-    provider = Mock()
+    provider = MagicMock()
+    provider.__enter__.return_value = provider
     agent = Mock()
     monkeypatch.setattr(main, "LocalProvider", Mock(return_value=provider))
     create_agent = Mock(return_value=agent)
@@ -79,6 +81,7 @@ def test_cli_starts_without_a_child_by_default(monkeypatch) -> None:
     root = create_agent.call_args.kwargs["node"]
     assert root.name_hds == "main"
     assert root.children == ()
+    provider.__exit__.assert_called_once_with(None, None, None)
 
 
 def test_cli_reads_provider_settings(monkeypatch) -> None:
@@ -87,7 +90,7 @@ def test_cli_reads_provider_settings(monkeypatch) -> None:
     monkeypatch.setenv("EXMEKH_LIB_ROOT_HDS", "main")
     monkeypatch.setenv("EXMEKH_LIB_CHILD_HDS", "main")
     provider = Mock()
-    make_provider = Mock(return_value=provider)
+    make_provider = Mock(return_value=nullcontext(provider))
     monkeypatch.setattr(main, "LocalProvider", make_provider)
     create_agent = Mock(return_value=Mock())
     monkeypatch.setattr(main, "DeepAgent", create_agent)
@@ -114,7 +117,7 @@ def test_cli_initializes_and_runs_the_real_node_hierarchy(
     monkeypatch.setattr(
         provider, "get_tools_text", lambda tools: str(tools.list_tools())
     )
-    monkeypatch.setattr(main, "LocalProvider", Mock(return_value=provider))
+    monkeypatch.setattr(main, "LocalProvider", Mock(return_value=nullcontext(provider)))
     create_agent = Mock(wraps=DeepAgent)
     monkeypatch.setattr(main, "DeepAgent", create_agent)
     inputs = iter(["hello", "exit"])

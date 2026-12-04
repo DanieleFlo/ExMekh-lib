@@ -7,6 +7,10 @@ import pytest
 
 from exmekh_lib.core.cache.tool_call_record import ToolCallRecord
 from exmekh_lib.core.models.client import Client
+from exmekh_lib.core.models.external_tool_output import (
+    ExternalToolOutput,
+    OutputTextFile,
+)
 from exmekh_lib.core.models.tool import PreformattedToolResult
 from exmekh_lib.core.models.xml_header import XmlHeader
 from exmekh_lib.core.tool_calls.execution_manager import ExecutionSnapshot
@@ -14,6 +18,33 @@ from exmekh_lib.core.tool_calls.output_formatter import ToolOutputFormatter
 from exmekh_lib.core.tool_calls.output_view import ToolOutputView
 
 pytestmark = pytest.mark.usefixtures("xml_clock")
+
+
+def test_preview_does_not_read_an_unavailable_output():
+    client = MagicMock(spec=Client)
+    read_files = MagicMock(side_effect=OSError("unavailable"))
+    formatter = ToolOutputFormatter(client, read_files=read_files)
+    files = ExternalToolOutput(1, 1, 1, (OutputTextFile("output.txt", 1, 1),))
+
+    assert (
+        formatter.preview_result(files, files.render(), files.with_availability(False))
+        is None
+    )
+    read_files.assert_not_called()
+    assert formatter.preview_result(files, files.render(), files) is None
+    read_files.assert_called_once_with(files)
+    client.get_tokenizer.assert_not_called()
+
+
+def test_preview_falls_back_when_the_tokenizer_is_unavailable():
+    client = MagicMock(spec=Client)
+    client.get_tokenizer.side_effect = OSError("tokenizer unavailable")
+    formatter = ToolOutputFormatter(client)
+
+    assert formatter.preview_result("  ", "  ", None) is None
+    client.get_tokenizer.assert_not_called()
+    assert formatter.preview_result("body", "body", None) is None
+    client.get_tokenizer.assert_called_once()
 
 
 @pytest.mark.parametrize("invalid_id", [None, 42, "", "   ", OSError("unavailable")])

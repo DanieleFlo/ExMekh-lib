@@ -243,9 +243,9 @@ nei selettori e negli override di `DefaultCapabilities`.
 
 | Parametro | Default | Comportamento |
 | --- | --- | --- |
-| `query` | `""` | Sottostringa senza distinzione fra maiuscole e minuscole nel JSON completo del record, inclusi metadati e thinking. Vuota seleziona tutti i record. |
+| `query` | `""` | Tutte le parole devono comparire nel record o nel testo dei file disponibili al nodo, senza distinzione fra maiuscole e minuscole. Vuota seleziona tutti i record. |
 | `tool_name` | `None` | Corrispondenza esatta con il nome del tool o della skill. |
-| `skill_path` | `None` | Corrispondenza esatta; `/review` non include `/review/details`. |
+| `skill_path` | `None` | Corrispondenza esatta. `/` seleziona il livello principale, `/review` seleziona una skill. Omettere il filtro per cercare in tutte le skill del nodo. |
 | `offset` | `0` | Numero intero non negativo di risultati da saltare. |
 | `limit` | `20` | Dimensione della pagina, intero fra 1 e 100. |
 

@@ -9,14 +9,12 @@ and exposes immutable selected pages rather than a mutable region list.
 
 ## Availability and calls
 
-The `file-processing` skill and its `inspect-file` tool belong to
-`DefaultCapabilities(harness=True)`, together with `read-file` and `edit-file`. The bundled main
-HDS declares the skill
-in `sub-skills`; `inspect-file` is available inside that skill, with parent
-tools excluded. Custom HDSs must declare `file-processing` in `sub-skills`
-to enter it. The skill provides inspection, text-line and PDF-page reads, direct image reads,
-and [interactive text editing](15-interactive-file-editing.md). Individual
-selection,
+The bundled `main` and `quick` HDS definitions expose `inspect-file` and
+`read-file` directly. `file-processing` and `deep-thinking` inherit those tools
+when they are available in their parent scope. To use the same setup, custom
+HDSs declare the file-reading tools and any skills they want to expose.
+`file-processing` also provides [interactive text editing](15-interactive-file-editing.md).
+Individual selection,
 exclusion, named overrides and Before/After hooks follow the existing
 default-capability API.
 

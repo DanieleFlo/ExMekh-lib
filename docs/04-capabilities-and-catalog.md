@@ -262,8 +262,9 @@ skill descriptions, tool descriptions and exit instructions:
 in that scope. `reachable` also follows declared descendant skills, with cycle
 protection. `selected` tests presence in the resolved node, without granting
 permission to call it. Skill-entry rendering uses the actual inherited tool
-scope, including `inherits-parent-tools`; reopening or nesting evaluates the
-current path again. The selected exit tool becomes directly available inside
+scope. `inherits-parent-tools` accepts `false` (the default), `true` for all
+available parent tools, or a list of names to inherit selectively. Reopening or
+nesting evaluates the current path again. The selected exit tool becomes directly available inside
 skills and at positive initial depth.
 At the root, the exit tool is reachable through any reachable skill even when
 it cannot be called directly there.

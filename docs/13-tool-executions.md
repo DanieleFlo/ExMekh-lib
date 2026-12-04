@@ -483,6 +483,15 @@ indicava ancora `running` viene mostrato con stato `unavailable`, risposta
 `failed` e un messaggio esplicito, senza presentarlo come risultato finale.
 I risultati terminati già salvati conservano i propri metadati.
 
+Il client può abilitare gli snapshot persistenti degli output lunghi con
+`Node.set_output_archive()`, usando uno spazio di nomi stabile per conversazione
+e nodo. L'archivio rimane nella directory gestita dal workspace. Al ripristino,
+`Node.restore_output_files()` ricrea i file registrati per il nuovo runtime.
+`read_tool_output` ricrea anche le parti rimosse o alterate quando lo snapshot
+è ancora valido. Se i file sono scaduti e lo snapshot manca o è danneggiato,
+il manifesto conserva i percorsi storici e indica `files_available=false`.
+La ricerca verifica la disponibilità dei percorsi senza riaprire lo snapshot.
+
 Gli eventi `TOOL_START` e `TOOL_END` descrivono il tentativo di chiamata: per un
 lavoro in background, `TOOL_END` può accompagnare una risposta `running`.
 La consegna automatica produce gli eventi della nuova lettura nel loop.
@@ -503,6 +512,8 @@ La consegna automatica produce gli eventi della nuova lettura nel loop.
 | `ExecutionControlTool` | Contratto del tool globale di attesa e annullamento. |
 | `ToolOutputReader` | Accesso agli output attivi o salvati, lettura incrementale e conferma della consegna. |
 | `ToolOutputView` | Rappresentazione degli output: contenuto, allegati ripristinati, anteprime, metadati XML e stato dei record salvati. |
+| `OutputFileWorkspace` | Percorsi leggibili dal nodo e ricostruzione dei file a partire da uno snapshot valido. |
+| `OutputArchive` | Persistenza e verifica di integrità degli snapshot. |
 | `ToolCallSearch` | Ricerca filtrata e paginata degli output salvati e del runtime, senza confermare la consegna. |
 
 Il runtime usa operazioni pubbliche della history per inserire chiamate automatiche;

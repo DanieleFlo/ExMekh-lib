@@ -195,8 +195,8 @@ class AgentText:
     metadata_field_cannot_contain_empty_values: str = (
         "Metadata field '{field_key}' cannot contain empty values."
     )
-    metadata_field_must_be_a_boolean: str = (
-        "Metadata field '{field_key}' must be a boolean."
+    metadata_field_must_be_a_boolean_or_a_list: str = (
+        "Metadata field '{field_key}' must be a boolean or a list of tool names."
     )
     metadata_field_must_be_a_string: str = (
         "Metadata field '{field_key}' must be a string."

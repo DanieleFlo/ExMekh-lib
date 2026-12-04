@@ -13,11 +13,13 @@ from exmekh_lib.config.provider import DEFAULT_PROVIDER_SETTINGS
 from exmekh_lib.config.runtime import RUNTIME
 from exmekh_lib.core.agents.node import DefaultCapabilities, Node
 from exmekh_lib.core.cache.tool_call_record import ToolCallRecord
+from exmekh_lib.core.models.external_tool_output import ExternalToolOutput
 from exmekh_lib.core.models.provider_request import ProviderRequest
 from exmekh_lib.core.models.provider_response import ProviderResponse
 from exmekh_lib.core.models.reasoning_effort import ReasoningEffortLMH
 from exmekh_lib.core.models.tool import PreformattedToolResult
 from exmekh_lib.core.models.tool_message import ToolMessage
+from exmekh_lib.core.models.xml_header import XmlHeader
 from exmekh_lib.core.tool_calls import ToolCallReader
 from exmekh_lib.utils.file import read_json_from_path
 from tests.capabilities_support import MOCK_CAPABILITIES_PATH
@@ -76,17 +78,21 @@ def live_provider(tmp_path: Path) -> Iterator[RecordingLocalProvider]:
     finally:
         session = provider.get_session()
         session.close()
-        provider.client.close()
+        provider.close()
 
 
 def initialize_node(
-    provider: RecordingLocalProvider, work_root: Path, *, streaming: bool = False
+    provider: RecordingLocalProvider,
+    work_root: Path,
+    *,
+    streaming: bool = False,
+    persistent_history: bool = False,
 ) -> Node:
     node = Node(
         capabilities_paths=[MOCK_CAPABILITIES_PATH],
         default_capabilities=DefaultCapabilities(),
         name_hds="main",
-        persistent_history=False,
+        persistent_history=persistent_history,
         agent_context_id=fresh_live_context_id("live-tool-cache"),
     )
     node.initialize(
@@ -170,6 +176,45 @@ def get_tool_response(
         f"CLIENT: inconsistent responses found for tool call {tool_call_id!r}"
     )
     return responses[-1]
+
+
+def test_live_reads_archived_output_from_a_new_node(
+    live_provider, tmp_path, monkeypatch
+):
+    monkeypatch.setenv("EXMEKH_LIB_TOOL_OUTPUT_MAX_TOKENS", "400")
+    previous = initialize_node(live_provider, tmp_path, persistent_history=True)
+    previous.set_output_archive("live/archive")
+    body = "Saved lines from a previous tool call\n" * 20
+    record = ToolCallRecord("mock-tool", "archive-probe", {}, body)
+    previous.restore_history([], lambda _, cache: cache.store(record))
+    original = previous.read_tool_output(record.id).external_output
+    assert original is not None and original.archive_id is not None
+    for item in original.files:
+        (tmp_path / item.path).unlink()
+
+    current = initialize_node(live_provider, tmp_path, persistent_history=True)
+    current.set_output_archive("live/archive")
+    current.restore_history(
+        [], lambda _, cache: cache.store(record.externalized(original))
+    )
+    response = current.run(
+        "Call read_tool_output once with output_id='archive-probe', then reply DONE and stop."
+    )
+    calls = [
+        call
+        for reply in live_provider.responses
+        for call in reply.get_tool_calls() or []
+    ]
+    assert [call.get_name() for call in calls] == [RUNTIME.read_tool_name]
+    content = XmlHeader.body_from_content(get_tool_response(live_provider, calls[0].id))
+    assert content is not None
+    restored = ExternalToolOutput.parse_manifest(content)
+    assert restored is not None and restored.files_available
+    assert restored.files != original.files
+    assert (
+        "".join((tmp_path / item.path).read_text() for item in restored.files) == body
+    )
+    assert "DONE" in (response.get_message() or "")
 
 
 @pytest.mark.parametrize("streaming", [False, True], ids=["non-streaming", "streaming"])

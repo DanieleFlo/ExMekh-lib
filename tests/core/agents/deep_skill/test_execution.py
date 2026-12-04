@@ -102,6 +102,19 @@ def test_rejects_closing_execution_twice() -> None:
         execution.close(end_index=2, output="other", history=[])
 
 
+def test_rejects_modifying_previews_after_closing_execution() -> None:
+    tracker = DeepSkillExecutionTracker()
+    execution = tracker.open(_skill("skill"), "call", 0)
+    reference = ToolOutputReference("work", "saved")
+    execution.record_tool_output(reference)
+    tracker.close(end_index=1, output="done", history=[])
+
+    with pytest.raises(RuntimeError, match="closed deep skill"):
+        execution.fill_tool_previews(lambda _: "late preview")
+
+    assert execution.used_tools == (reference,)
+
+
 def test_failed_closure_preserves_the_active_execution() -> None:
     tracker = DeepSkillExecutionTracker()
     execution = tracker.open(_skill("skill"), "call", 0)

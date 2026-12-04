@@ -1,8 +1,9 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 from copy import deepcopy
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from time import monotonic
 from typing import Any
 
@@ -60,6 +61,18 @@ class DeepSkillExecution:
         if self.output is not None:
             raise RuntimeError(AGENT_TEXT.cannot_record_a_tool_output_in_a_closed_deep)
         self._used_tools.append(reference)
+
+    def fill_tool_previews(
+        self, preview_for: Callable[[ToolOutputReference], str | None]
+    ) -> None:
+        if self.output is not None:
+            raise RuntimeError(AGENT_TEXT.cannot_record_a_tool_output_in_a_closed_deep)
+        for index, reference in enumerate(self._used_tools):
+            if (
+                reference.preview is None
+                and (preview := preview_for(reference)) is not None
+            ):
+                self._used_tools[index] = replace(reference, preview=preview)
 
     def add_child(self, execution: DeepSkillExecution) -> None:
         if self.output is not None:
@@ -170,9 +183,11 @@ class DeepSkillExecutionTracker:
     def get_current_start_index(self) -> int:
         return self.current.start_index
 
-    def record_tool_output(self, name: str, output_id: str) -> None:
+    def record_tool_output(
+        self, name: str, output_id: str, preview: str | None = None
+    ) -> None:
         """Keep output references after descendant histories are compacted."""
-        reference = ToolOutputReference(name, output_id)
+        reference = ToolOutputReference(name, output_id, preview)
         for execution in self._active:
             execution.record_tool_output(reference)
 

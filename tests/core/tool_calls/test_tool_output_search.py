@@ -1,10 +1,12 @@
 from contextlib import contextmanager
 from threading import Event
+from unittest.mock import Mock
 from xml.etree import ElementTree as ET
 
 import pytest
 
 from exmekh_lib.core.cache import SessionCache
+from exmekh_lib.core.cache.output_file_workspace import OutputFileWorkspace
 from exmekh_lib.core.cache.tool_call_record import ToolCallRecord
 from exmekh_lib.core.models.tool import (
     ExecutionOptions,
@@ -12,9 +14,12 @@ from exmekh_lib.core.models.tool import (
     Tool,
     ToolExecutionOperation,
 )
+from exmekh_lib.core.models.tool_output_presentation import ToolOutputPresentation
+from exmekh_lib.core.models.tool_output_reference import ToolOutputReference
 from exmekh_lib.core.tool_calls.execution_history import ExecutionHistory
 from exmekh_lib.core.tool_calls.execution_manager import ToolExecutionManager
 from exmekh_lib.core.tool_calls.harness_memory_tools import HarnessMemoryTools
+from exmekh_lib.core.tool_calls.output_preparer import ToolOutputPreparer
 from exmekh_lib.interfaces.tool_hook import AfterTool
 from tests.core.agents.node.test_node import SequenceProvider
 from tests.tokenizer_support import PairTokenizer, StubTokenizer
@@ -33,6 +38,99 @@ def output_rig(tmp_path):
 
 def search_xml(memory, **arguments):
     return ET.fromstring(memory.search_tool_outputs(**arguments).content)
+
+
+@pytest.mark.parametrize(
+    "skill_path", ["deep-thinking", "/deep-thinking", "", "null", None]
+)
+def test_search_accepts_optional_paths_and_matches_url_keywords(output_rig, skill_path):
+    cache, _, memory, _ = output_rig
+    cache.record(
+        "read-web-page",
+        "weather",
+        {"url": "https://wttr.in/Rende?format=j1"},
+        "weather",
+        skill_path="/deep-thinking",
+    )
+    cache.record("read-web-page", "other", {"url": "https://wttr.in/Rome"}, "weather")
+    root = search_xml(
+        memory, query="  wttr Rende  ", tool_name="read-web-page", skill_path=skill_path
+    )
+    assert root.findtext("total") == "1"
+    assert root.findtext("./records/record/id") == "weather"
+
+
+def test_search_matches_the_full_text_of_owned_output_files(
+    output_rig, tmp_path, monkeypatch
+):
+    cache, manager, _, _ = output_rig
+    tokenizer = PairTokenizer()
+    workspace = OutputFileWorkspace(lambda: cache, tmp_path)
+    workspace.set_archive("chat/main")
+    preparer = ToolOutputPreparer(tokenizer, workspace)
+    original = ToolCallRecord(
+        "read-web-page", "weather", {"url": "https://wttr.in/Rende"}, None
+    )
+    text = "Weather observations:\nunique-term"
+    exported = preparer.externalize(
+        ToolOutputPresentation(
+            ToolOutputReference(original.name, original.id),
+            PreformattedToolResult(text),
+        ),
+    ).external_output
+    assert exported is not None and exported.archive_id is not None
+    cache.store(original.externalized(exported))
+    read_text = Mock(wraps=preparer.read_external_text)
+    monkeypatch.setattr(preparer, "read_external_text", read_text)
+    memory = HarnessMemoryTools(
+        ExecutionHistory(),
+        lambda: cache,
+        manager,
+        output_preparer=preparer,
+        tokenizer=tokenizer,
+    )
+    root = search_xml(memory, query="Rende unique-term")
+    assert root.findtext("./records/record/id") == "weather"
+    assert root.findtext("./records/record/files-available") == "true"
+    assert (
+        root.findtext("./records/record/preview") == "Weather observations: unique-term"
+    )
+    read_text.assert_called_once_with(exported)
+
+
+def test_search_skips_files_deleted_between_metadata_check_and_read(
+    output_rig, tmp_path, monkeypatch
+):
+    cache, manager, _, _ = output_rig
+    workspace = OutputFileWorkspace(lambda: cache, tmp_path)
+    preparer = ToolOutputPreparer(StubTokenizer(), workspace)
+    original = ToolCallRecord("work", "saved", {}, None)
+    result = preparer.externalize(
+        ToolOutputPresentation(
+            ToolOutputReference(original.name, original.id),
+            PreformattedToolResult("A term only in the file"),
+        )
+    )
+    reference = result.external_output
+    assert reference is not None
+    cache.store(original.externalized(reference))
+    read_external_text = preparer.read_external_text
+
+    def remove_then_read(reference):
+        (tmp_path / reference.files[0].path).unlink(missing_ok=True)
+        return read_external_text(reference)
+
+    monkeypatch.setattr(preparer, "read_external_text", remove_then_read)
+    memory = HarnessMemoryTools(
+        ExecutionHistory(),
+        lambda: cache,
+        manager,
+        output_preparer=preparer,
+        tokenizer=StubTokenizer(),
+    )
+
+    assert search_xml(memory, query="term").findtext("total") == "0"
+    assert cache.get(original.id).external_output == reference
 
 
 @pytest.mark.parametrize("dependency", ["provider", "tokenizer"])

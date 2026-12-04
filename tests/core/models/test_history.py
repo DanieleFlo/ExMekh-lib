@@ -1,5 +1,4 @@
 from dataclasses import dataclass
-from unittest.mock import patch
 
 import pytest
 
@@ -164,30 +163,6 @@ def test_init_and_getter_isolate_history_from_external_mutation() -> None:
     assert history.get_history() == [messages[0]]
 
 
-def test_add_dispatches_single_message() -> None:
-    history = MessageHistory()
-    message = SystemMessage("rules")
-    expected = MessageHistory([message])
-
-    with patch.object(history, "_add_single_message", return_value=expected) as add:
-        result = history.add(message)
-
-    assert result is expected
-    add.assert_called_once_with(message)
-
-
-def test_add_dispatches_message_list() -> None:
-    history = MessageHistory()
-    messages = [SystemMessage("rules"), UserMessage("question")]
-    expected = MessageHistory(messages)
-
-    with patch.object(history, "_add_multiple_messages", return_value=expected) as add:
-        result = history.add(messages)
-
-    assert result is expected
-    add.assert_called_once_with(messages)
-
-
 @pytest.mark.parametrize("item", ["message", 7, [], [SystemMessage("rules"), object()]])
 def test_add_rejects_unsupported_items(item) -> None:
     with pytest.raises(
@@ -201,7 +176,7 @@ def test_add_single_message_appends_validates_and_returns_history() -> None:
     history = MessageHistory()
     message = SystemMessage("rules")
 
-    result = history._add_single_message(message)
+    result = history.add(message)
 
     assert history.get_history() == [message]
     assert result.get_history() == history.get_history()
@@ -212,10 +187,12 @@ def test_add_multiple_messages_extends_validates_and_returns_history() -> None:
     user_message = UserMessage("question")
     history = MessageHistory()
 
-    result = history._add_multiple_messages([system_message, user_message])
+    result = history.add([system_message, user_message])
 
     assert history.get_history() == [system_message, user_message]
     assert result.get_history() == history.get_history()
+    result.add(UserMessage("another question"))
+    assert history.get_history() == [system_message, user_message]
 
 
 def test_add_exchange_records_request_and_response_together() -> None:

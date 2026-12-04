@@ -301,8 +301,8 @@ def test_search_tool_is_scoped_and_supports_path_query_and_pagination(tmp_path):
         {"limit": True},
         {"limit": 101},
         {"query": None},
-        {"tool_name": ""},
-        {"skill_path": "relative"},
+        {"tool_name": 1},
+        {"skill_path": 1},
     ],
 )
 def test_search_rejects_invalid_parameters(tmp_path, kwargs):

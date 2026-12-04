@@ -18,6 +18,7 @@ from exmekh_lib.core.agents.deep_agent.agent_response import AgentResponse
 from exmekh_lib.core.agents.hds.hds import HDS
 from exmekh_lib.core.cache.node_cache import NodeCache
 from exmekh_lib.core.history_compaction import HistoryCompactionPolicy
+from exmekh_lib.core.models.external_tool_output import ExternalToolOutput
 from exmekh_lib.core.models.request_budget import RequestBudget
 from exmekh_lib.core.models.tool import PreformattedToolResult, Tool
 from exmekh_lib.core.tool_calls.execution_history import ExecutionHistory
@@ -252,6 +253,18 @@ class Node:
                 RUNTIME_TEXT.node_must_be_initialized_before_reading_tool_output
             )
         return self._runtime.read_tool_output(output_id, cursor, summary_mode)
+
+    def set_output_archive(self, namespace: str) -> None:
+        """Enable persistent output snapshots for this node's conversation namespace."""
+        if self._runtime is None:
+            raise RuntimeError(RUNTIME_TEXT.node_output_archive_requires_initialization)
+        self._runtime.set_output_archive(namespace)
+
+    def restore_output_files(self, reference: ExternalToolOutput) -> ExternalToolOutput:
+        """Restore an archived output using the current session's file permissions."""
+        if self._runtime is None:
+            raise RuntimeError(RUNTIME_TEXT.node_output_archive_requires_initialization)
+        return self._runtime.restore_output_files(reference)
 
     def restore_history(
         self,

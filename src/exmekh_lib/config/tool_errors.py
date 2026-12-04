@@ -102,7 +102,7 @@ ERROR_HINTS: Mapping[str, str] = MappingProxyType(
         "invalid_summary_mode": "Choose summary_mode none, brief or detailed.",
         "summary_provider_required": "Read with summary_mode='none', or configure a summary provider in the environment.",
         "output_not_found": "Use search_tool_outputs or get_execution_history to find an output ID in this node. read_tool_output requires the saved output ID, not the original tool_call_id. Transient outputs do not survive a runtime restart.",
-        "invalid_output_filter": "Use the tool name shown in history, an absolute skill path beginning with /, and valid offset/limit values; omit filters to broaden the search.",
+        "invalid_output_filter": "Omit optional filters to search the whole node. To filter, use the tool name from history or an exact skill path such as /deep-thinking. Use next-offset to page.",
         "invalid_history_page": "Use a positive 1-based start_position or omit it for an overview, with limit inside the reported interval.",
         "unknown_tool_call_id": "Use the original tool_call_id of work launched in this runtime, not its output ID or a later wait call's ID. Work is not resumed after restart.",
         "ambiguous_tool_call_id": "Use read_tool_output with a specific saved output ID to inspect each result; this reused call ID cannot select a unique finished execution.",

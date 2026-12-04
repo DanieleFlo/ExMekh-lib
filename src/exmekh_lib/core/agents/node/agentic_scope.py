@@ -105,10 +105,14 @@ class AgenticScope:
     ) -> list[str]:
         allowed_tools = list(self._hds.get_sub_tool_names())
         for skill in active_skills:
-            local_tools = list(skill.get_sub_tool_names())
-            if skill.inherits_parent_tools():
-                local_tools.extend(allowed_tools)
-            allowed_tools = list(dict.fromkeys(local_tools))
+            allowed_tools = list(
+                dict.fromkeys(
+                    (
+                        *skill.get_sub_tool_names(),
+                        *skill.get_inherited_tool_names(allowed_tools),
+                    )
+                )
+            )
         allowed_tools.extend(self._runtime_tool_names)
         if depth > 0:
             allowed_tools.append(self._exit_tool_name)

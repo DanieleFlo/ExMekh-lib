@@ -603,17 +603,15 @@ def test_file_processing_skill_inspects_exits_and_rereads_saved_xml(tmp_path):
         skill for skill in loaded.deep_skills if skill.name == "file-processing"
     )
     assert skill.get_sub_tool_names() == (
-        "inspect-file",
-        "read-file",
         "edit-file",
         "new-file",
         "delete-file",
     )
-    assert not skill.inherits_parent_tools()
+    assert skill.inherits_parent_tools()
     assert node.run("inspect").get_message() == "done"
     root_tools = set(provider.requests[0].get_extra()["agentic"]["allowed_tools"])
     assert "mock-tool" in root_tools
-    assert "inspect-file" not in root_tools
+    assert {"inspect-file", "read-file"} <= root_tools
     skill_tools = set(provider.requests[1].get_extra()["agentic"]["allowed_tools"])
     assert skill_tools == (root_tools - {"mock-tool"}) | {
         "inspect-file",

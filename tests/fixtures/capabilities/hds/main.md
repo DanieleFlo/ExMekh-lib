@@ -8,6 +8,9 @@ sub-skills:
   - file-processing
 sub-tools:
   - mock-tool
+optional-sub-tools:
+  - inspect-file
+  - read-file
 ---
 You are a clear, concise, and collaborative assistant.
 

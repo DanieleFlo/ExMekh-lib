@@ -5,6 +5,7 @@ from collections import Counter
 from collections.abc import Generator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
+from itertools import pairwise
 from typing import Any
 
 from exmekh_lib.config.model_text import MODEL_TEXT
@@ -39,11 +40,7 @@ class MessageHistory:
         if self._history[0].get_role_name() != "system":
             raise TypeError(MODEL_TEXT.first_item_in_history_must_have_the_system_role)
 
-        for previous, current in zip(
-            self._history,
-            self._history[1:],
-            strict=False,
-        ):
+        for previous, current in pairwise(self._history):
             if not self._is_valid_transition(previous, current):
                 logger.warning(
                     MODEL_TEXT.wrong_message_sequence.format(
@@ -75,28 +72,17 @@ class MessageHistory:
         return True
 
     def add(self, message: HistoryMessage | list[HistoryMessage]) -> MessageHistory:
-        if isinstance(message, Message):
-            return self._add_single_message(message)
-        elif (
-            message
-            and isinstance(message, list)
-            and all(isinstance(m, Message) for m in message)
+        messages = [message] if isinstance(message, Message) else message
+        if (
+            not isinstance(messages, list)
+            or not messages
+            or not all(isinstance(item, Message) for item in messages)
         ):
-            return self._add_multiple_messages(message)
-        else:
             raise TypeError(MODEL_TEXT.item_must_be_an_instance_of_message_or_a)
-
-    def _add_single_message(self, message: HistoryMessage) -> MessageHistory:
-        candidate = MessageHistory([*self._history, message])
-        candidate.check_history()
-        self._history = candidate.get_history()
-        return MessageHistory(self._history)
-
-    def _add_multiple_messages(self, messages: list[HistoryMessage]) -> MessageHistory:
         candidate = MessageHistory([*self._history, *messages])
         candidate.check_history()
         self._history = candidate.get_history()
-        return MessageHistory(self._history)
+        return candidate
 
     def get_history(self) -> list[HistoryMessage]:
         return list(self._history)

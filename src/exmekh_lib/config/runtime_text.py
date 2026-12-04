@@ -11,6 +11,7 @@ class RuntimeText:
     timestamp_timezone_required: str = "Runtime timestamps must be timezone-aware"
     invalid_duration: str = "Runtime durations must be finite nonnegative numbers"
     search_previews_require_a_tokenizer: str = "Search previews require a tokenizer; supply provider or tokenizer to HarnessMemoryTools."
+    cannot_preview_skill_output: str = "Could not generate a skill output preview: %s"
     execution_manager_required: str = (
         "Publishing execution output requires an execution manager"
     )
@@ -99,6 +100,9 @@ class RuntimeText:
     )
     node_must_be_initialized_before_restoring_history: str = (
         "Node must be initialized before restoring history"
+    )
+    node_output_archive_requires_initialization: str = (
+        "Node must be initialized before accessing its output archive."
     )
     node_must_be_initialized_before_run: str = "Node must be initialized before run"
     node_must_be_initialized_before_updating_sub_agents: str = (

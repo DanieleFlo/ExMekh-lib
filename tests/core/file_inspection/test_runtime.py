@@ -35,6 +35,21 @@ from tests.file_inspection_support import inspect_file
 from tests.tool_result_support import parse_tool_result
 
 
+def test_root_can_inspect_and_read_a_workspace_file_without_opening_a_skill(tmp_path):
+    (tmp_path / "notes.txt").write_text("First line\nSecond line\n")
+    node, provider = make_node(
+        tmp_path,
+        [
+            batch(call("inspect-file", "inspect", path="notes.txt")),
+            batch(read_call()),
+            AssistantMessage("done"),
+        ],
+    )
+    result = node.run("read the first line")
+    assert not result.skill_executions
+    assert "First line" in result_for(provider.requests[-1], "read")["content"]
+
+
 def test_read_recovery_does_not_escape_a_skill_closed_in_the_same_batch(tmp_path):
     node, provider = make_node(
         tmp_path,
@@ -49,8 +64,7 @@ def test_read_recovery_does_not_escape_a_skill_closed_in_the_same_batch(tmp_path
         m.get_name() == "inspect-file" for m in replies(provider.requests[-1])
     )
     assert (
-        "inspect-file"
-        not in provider.requests[-1].get_extra()["agentic"]["allowed_tools"]
+        "inspect-file" in provider.requests[-1].get_extra()["agentic"]["allowed_tools"]
     )
     transcript = result.skill_executions[0].history
     failed_read = next(

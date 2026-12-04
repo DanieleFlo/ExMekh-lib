@@ -42,7 +42,14 @@ class PreparedToolOutput:
             self.content,
             attachments=original.attachments,
             external_output=self.external_output,
-            delivery_failed=original.delivery_failed or self.failure is not None,
+            delivery_failed=(
+                original.delivery_failed
+                or self.failure is not None
+                or (
+                    self.external_output is not None
+                    and not self.external_output.files_available
+                )
+            ),
         )
 
 
@@ -76,14 +83,24 @@ class ToolOutputPreparer:
             return prepared
         return PreparedToolOutput(output.result.content, output.result.external_output)
 
+    def read_external_text(self, reference: ExternalToolOutput) -> str:
+        return self.files.read_text(reference)
+
+    def check_external_files(self, reference: ExternalToolOutput) -> ExternalToolOutput:
+        """Describe the current paths without republishing them during search."""
+        return reference.with_availability(self.files.has_files(reference))
+
     def _prepare(
         self, output: ToolOutputPresentation, inline_limit: int
     ) -> PreparedToolOutput:
-        if output.result.external_output is not None:
-            # References may list many files; never recursively export their manifest.
-            return PreparedToolOutput(
-                output.result.content, output.result.external_output
+        if (reference := output.result.external_output) is not None:
+            restored = self.files.restore(reference)
+            content = (
+                output.result.content
+                if restored is reference
+                else output.replace_body(restored.render())
             )
+            return PreparedToolOutput(content, restored)
         text = output.body
         try:
             count = self._budget.count(
@@ -139,6 +156,7 @@ class ToolOutputPreparer:
             SourceLines(text).physical_count,
             self.settings.max_tokens,
             files,
+            archive_id=self.files.archive_parts(parts),
         )
 
     def _parts(self, text: str) -> tuple[str, ...]:

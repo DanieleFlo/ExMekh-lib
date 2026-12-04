@@ -13,12 +13,13 @@ from exmekh_lib.capabilities.tools.search_tool_outputs.tool_call_search import (
     ToolCallSearch,
 )
 from exmekh_lib.config.file_inspection import FILE_INSPECTION
-from exmekh_lib.config.tool_output import ToolOutputSettings
+from exmekh_lib.config.tool_output import TOOL_OUTPUT_TEXT, ToolOutputSettings
 from exmekh_lib.core.cache import SessionCache
 from exmekh_lib.core.cache.output_file_workspace import OutputFileWorkspace
 from exmekh_lib.core.cache.tool_call_record import ToolCallRecord
 from exmekh_lib.core.file_inspection.output_access import output_file_access
 from exmekh_lib.core.file_inspection.reading import file_read_context, read_file
+from exmekh_lib.core.models.external_tool_output import OutputTextFile
 from exmekh_lib.core.models.tool import (
     ExecutionOptions,
     PreformattedToolResult,
@@ -61,6 +62,185 @@ def test_legacy_large_saved_record_is_migrated_and_cursors_cannot_reveal_it(
     assert cache.get("id").external_output == read.external_output
     assert reader.read("id").content == read.content
     assert "private" not in str(ToolCallSearch(cache).search(query="private"))
+
+
+def test_search_and_read_use_the_same_plain_text_for_a_saved_skill(
+    output_system, tmp_path
+):
+    cache, preparer, _, reader = output_system
+    body = "Plain text <including markup>\nLast line"
+    cache.record("skill", "skill-output", {}, {"text": body}, source="DeepSkill")
+    record = ToolCallSearch(cache, output_preparer=preparer).search_records(
+        query="last including"
+    )[0][0]
+    found = record.external_output
+    assert found is not None
+    assert reader.read(record.id).external_output == found
+    assert (tmp_path / found.files[0].path).read_text() == body
+
+
+def test_saved_output_recovers_repeatedly_from_archive_without_reusing_stale_paths(
+    output_system, tmp_path
+):
+    cache, preparer, _, reader = output_system
+    preparer.files.set_archive("chat/main")
+    text = "Complete long result\nAnother line"
+    cache.record("work", "id", {}, text)
+    original = reader.read("id").external_output
+    assert original is not None and original.archive_id is not None
+
+    with SessionCache(tmp_path / "another-cache") as session:
+        new_cache = session.node("owner")
+        new_workspace = OutputFileWorkspace(lambda: new_cache, tmp_path)
+        new_workspace.set_archive("chat/main")
+        new_preparer = ToolOutputPreparer(StubTokenizer(), new_workspace)
+        new_cache.store(cache.get("id"))
+        new_reader = ToolOutputReader(lambda: new_cache, output_preparer=new_preparer)
+
+        first = new_reader.read("id").external_output
+        assert (
+            first is not None
+            and first.files_available
+            and first.files != original.files
+        )
+        assert new_workspace.read_text(first) == text
+        (tmp_path / first.files[0].path).unlink()
+        result = new_reader.read("id")
+        restored = result.external_output
+        assert restored is not None and restored.files != first.files
+        assert not result.delivery_failed and new_workspace.read_text(restored) == text
+        assert new_reader.read("id").external_output == restored
+
+
+def test_missing_runtime_files_are_reported_without_acknowledging_delivery(
+    output_system, tmp_path
+):
+    cache, preparer, manager, reader = output_system
+    manager.start(
+        "call",
+        "work",
+        {},
+        ToolExecutionOperation(lambda: "A long tool output\nEnd"),
+        ("owner",),
+        ExecutionOptions("background"),
+        "id",
+    )
+    assert manager.wait("call", 1).is_finished
+    search = ToolCallSearch(cache, manager, preparer)
+    record = search.search_records(tool_name="work")[0][0]
+    original = record.external_output
+    assert original is not None
+    (tmp_path / original.files[0].path).unlink()
+
+    found = search.search_records(tool_name="work")[0][0].external_output
+    assert found is not None and not found.files_available
+    result = reader.read("id")
+    assert result.delivery_failed and result.external_output == found
+    assert original.files[0].path in result.content
+    assert manager.next_delivery(("owner",)) is not None
+
+
+@pytest.mark.parametrize("snapshot", [None, '["Modified snapshot"]', '{"parts": []}'])
+def test_missing_or_corrupt_snapshot_keeps_paths_until_the_content_is_saved_again(
+    output_system, tmp_path, snapshot
+):
+    cache, preparer, _, reader = output_system
+    preparer.files.set_archive("chat/main")
+    cache.record("work", "id", {}, "Original exported body\nLast line")
+    original = reader.read("id").external_output
+    assert original is not None and original.archive_id is not None
+    body = preparer.files.read_text(original)
+    parts = tuple(
+        (tmp_path / part.path).read_text(encoding="utf-8") for part in original.files
+    )
+    archive_path = next(preparer.files.root.rglob(f"{original.archive_id}.json"))
+    if snapshot is None:
+        archive_path.unlink()
+    else:
+        archive_path.write_text(snapshot, encoding="utf-8")
+    (tmp_path / original.files[0].path).unlink()
+
+    result = reader.read("id")
+
+    assert result.delivery_failed
+    assert result.external_output == original.with_availability(False)
+    assert "Modified snapshot" not in result.content
+    with pytest.raises(ValueError, match=TOOL_OUTPUT_TEXT.access_denied):
+        preparer.files.read_text(result.external_output)
+
+    assert preparer.files.archive_parts(parts) == original.archive_id
+    mtime = archive_path.stat().st_mtime_ns
+    assert preparer.files.archive_parts(parts) == original.archive_id
+    assert archive_path.stat().st_mtime_ns == mtime
+    restored = reader.read("id").external_output
+    assert restored is not None and restored.files_available
+    assert preparer.files.read_text(restored) == body
+
+
+def test_snapshot_with_a_different_number_of_parts_cannot_restore_the_manifest(
+    output_system, tmp_path
+):
+    cache, preparer, _, reader = output_system
+    preparer.files.set_archive("chat/main")
+    cache.record("work", "id", {}, "Original exported body\nLast line")
+    original = reader.read("id").external_output
+    assert original is not None
+    mismatched = replace(
+        original, files=(*original.files, OutputTextFile("obsolete.txt", 1, 1))
+    )
+
+    assert preparer.files.restore(mismatched) == mismatched.with_availability(False)
+    assert not (tmp_path / "obsolete.txt").exists()
+
+
+def test_snapshot_lookup_rejects_an_invalid_identifier(output_system, tmp_path):
+    cache, preparer, _, reader = output_system
+    preparer.files.set_archive("chat/main")
+    cache.record("work", "id", {}, "Original exported body\nLast line")
+    original = reader.read("id").external_output
+    assert original is not None
+    for item in original.files:
+        (tmp_path / item.path).unlink()
+    invalid = replace(original, archive_id="obsolete-id")
+
+    assert preparer.files.restore(invalid) == invalid.with_availability(False)
+
+
+def test_snapshot_lookup_does_not_follow_redirected_archive_files(
+    output_system, tmp_path
+):
+    cache, preparer, _, reader = output_system
+    preparer.files.set_archive("chat/main")
+    cache.record("work", "id", {}, "Original exported body\nLast line")
+    original = reader.read("id").external_output
+    assert original is not None
+    for item in original.files:
+        (tmp_path / item.path).unlink()
+    archive_path = next(preparer.files.root.rglob(f"{original.archive_id}.json"))
+    moved = archive_path.rename(tmp_path / "moved.json")
+    archive_path.symlink_to(moved)
+
+    assert preparer.files.restore(original) == original.with_availability(False)
+
+
+def test_output_remains_readable_when_snapshot_storage_is_unavailable(
+    output_system, tmp_path
+):
+    cache, preparer, _, reader = output_system
+    preparer.files.set_archive("chat/main")
+    preparer.files.root.mkdir(parents=True)
+    (preparer.files.root / "archives").write_text("no archive directory")
+    body = "Complete long result\nAnother line"
+    cache.record("work", "id", {}, body)
+
+    result = reader.read("id")
+
+    assert not result.delivery_failed
+    reference = result.external_output
+    assert reference is not None and reference.archive_id is None
+    assert preparer.files.read_text(reference) == body
+    (tmp_path / reference.files[0].path).unlink()
+    assert reader.read("id").external_output == reference.with_availability(False)
 
 
 def test_partial_export_keeps_cursor_and_final_read_switches_to_final_reference(
@@ -372,7 +552,9 @@ def test_search_materializes_legacy_saved_records_with_or_without_runtime(
     assert original not in str(result)
     files = result["records"][0]["external_output"]["files"]
     assert "".join((tmp_path / item["path"]).read_text() for item in files) == original
-    assert search.search(query="private")["records"] == []
+    matches = search.search(query="private")["records"]
+    assert [record["id"] for record in matches] == ["id"]
+    assert original not in str(matches)
     assert cache.get("id").result == original
 
 

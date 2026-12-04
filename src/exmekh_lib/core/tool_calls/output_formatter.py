@@ -5,14 +5,17 @@ from collections.abc import Callable, Sequence
 from typing import Any, Literal
 from uuid import uuid4
 
+from exmekh_lib.config.runtime import RUNTIME
 from exmekh_lib.config.runtime_text import RUNTIME_TEXT
 from exmekh_lib.config.tool_errors import ERROR_HINTS
 from exmekh_lib.core.models.client import Client
+from exmekh_lib.core.models.external_tool_output import ExternalToolOutput
 from exmekh_lib.core.models.tool import PreformattedToolResult
 from exmekh_lib.core.models.tool_output_reference import ToolOutputReference
 from exmekh_lib.core.models.tool_result import ToolResult
 from exmekh_lib.core.models.xml_header import XmlHeader
 from exmekh_lib.core.tool_calls.execution_manager import ExecutionSnapshot
+from exmekh_lib.utils.json import serialize_json, to_json_value
 from exmekh_lib.utils.xml import stringify_tool_result
 
 logger = logging.getLogger(__name__)
@@ -21,8 +24,14 @@ logger = logging.getLogger(__name__)
 class ToolOutputFormatter:
     """Render tool outputs and skill returns without changing execution state."""
 
-    def __init__(self, client: Client) -> None:
+    def __init__(
+        self,
+        client: Client,
+        *,
+        read_files: Callable[[ExternalToolOutput], str] | None = None,
+    ) -> None:
         self._client = client
+        self._read_files = read_files
 
     def generate_output_id(self) -> str:
         try:
@@ -33,6 +42,41 @@ class ToolOutputFormatter:
         except Exception as error:
             logger.warning(RUNTIME_TEXT.output_id_unavailable_using_a_uuid, error)
             return uuid4().hex
+
+    def preview(self, body: str | None) -> str | None:
+        """Keep the content at both ends of a result without carrying its metadata."""
+        if body is None or not body.strip():
+            return None
+        edge = RUNTIME.skill_output_preview_edge_tokens
+        try:
+            tokenizer = self._client.get_tokenizer()
+            if tokenizer.count_tokens(body) <= 2 * edge:
+                return body
+            start = tokenizer.truncate_text(body, edge)
+            end = tokenizer.truncate_text(body, 0, end_tokens=edge)
+        except Exception as error:
+            logger.warning(RUNTIME_TEXT.cannot_preview_skill_output, error)
+            return None
+        return f"{start}{RUNTIME.preview_truncation_suffix}{end}"
+
+    def preview_result(
+        self, value: object, rendered: str, reference: ExternalToolOutput | None
+    ) -> str | None:
+        try:
+            if reference is not None:
+                return (
+                    self.preview(self._read_files(reference))
+                    if self._read_files is not None and reference.files_available
+                    else None
+                )
+            if not isinstance(value, str):
+                # Most of the XML edges would otherwise contain container tags.
+                return self.preview(serialize_json(to_json_value(value)))
+            body = XmlHeader.body_from_content(rendered)
+            return self.preview(rendered if body is None else body)
+        except Exception as error:
+            logger.warning(RUNTIME_TEXT.cannot_preview_skill_output, error)
+            return None
 
     def format_tool_result(
         self,

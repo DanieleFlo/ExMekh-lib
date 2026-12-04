@@ -240,8 +240,10 @@ def test_parameter_documentation_setting_applies_to_bundled_capabilities(
     definitions = json.loads(agent.get_tools_text())
     functions = [item.get("function", item) for item in definitions]
     inspect_file = next(item for item in functions if item["name"] == "inspect-file")
+    assert "description" in inspect_file["parameters"]["properties"]["execution_mode"]
+    search_web = next(item for item in functions if item["name"] == "search-web")
     assert (
-        "description" in inspect_file["parameters"]["properties"]["execution_mode"]
+        "description" in search_web["parameters"]["properties"]["execution_mode"]
     ) is parameter_descriptions_in_schema
 
 

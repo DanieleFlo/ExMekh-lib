@@ -2,10 +2,16 @@ from xml.etree import ElementTree as ET
 
 import pytest
 
+from exmekh_lib.core.agents.node import Node
 from exmekh_lib.core.models.assistant_message import AssistantMessage
+from exmekh_lib.core.models.external_tool_output import (
+    ExternalToolOutput,
+    OutputTextFile,
+)
 from exmekh_lib.core.models.tool import Tool
 from tests.core.agents.node.steering_support import call, tool_reply
 from tests.core.agents.node.test_node import SequenceProvider
+from tests.tokenizer_support import PairTokenizer
 from tests.tool_result_support import parse_used_tools
 
 
@@ -48,13 +54,20 @@ def test_skill_returns_list_own_and_descendant_tool_outputs(
 
     parent = response.skill_executions[0]
     first, second = parent.children
-    assert parse_used_tools(first.output) == [{"name": "shared-tool", "id": "output-2"}]
+    assert parse_used_tools(first.output) == [
+        {"name": "shared-tool", "id": "output-2", "preview": "first child"}
+    ]
     assert parse_used_tools(second.output) == [
-        {"name": "shared-tool", "id": "output-5"}
+        {"name": "shared-tool", "id": "output-5", "preview": "second child"}
     ]
     expected = [
-        {"name": "shared-tool", "id": identifier}
-        for identifier in ("output-1", "output-2", "output-4", "output-5")
+        {"name": "shared-tool", "id": identifier, "preview": preview}
+        for identifier, preview in (
+            ("output-1", "before"),
+            ("output-2", "first child"),
+            ("output-4", "after"),
+            ("output-5", "second child"),
+        )
     ]
     assert parse_used_tools(parent.output) == expected
     assert (
@@ -69,6 +82,54 @@ def test_skill_returns_list_own_and_descendant_tool_outputs(
         parse_used_tools(agent.root_node.read_tool_output(output_id).content)
         == expected
     )
+
+
+@pytest.mark.parametrize("externalized", [False, True])
+def test_skill_preview_uses_token_edges_of_the_original_body(
+    make_agent, monkeypatch, externalized
+):
+    body = "head<&> and accents é" + "MIDDLE" * 10 + " 😀 last <&> content!"
+    expected = (
+        f"{body[:20]}…{body[-20:]}"  # PairTokenizer uses two characters per token.
+    )
+    monkeypatch.setenv(
+        "EXMEKH_LIB_TOOL_OUTPUT_MAX_TOKENS", "32" if externalized else "5000"
+    )
+    provider = SequenceProvider(
+        [
+            tool_reply(call("mock-skill", call_id="parent")),
+            tool_reply(call("shared-tool", {"text": body}, "work")),
+            tool_reply(exit_call("exit")),
+            AssistantMessage("final"),
+        ],
+        tokenizer=PairTokenizer(),
+    )
+    agent = make_agent(provider, Tool(lambda text: text, name="shared-tool"))
+    agent.root_node.set_output_archive("example/main")
+    skill = agent.run("start").skill_executions[0]
+    original_response = skill.history[-2]
+    reference = original_response.get_external_output()
+    assert (reference is not None) == externalized
+    if reference is not None:
+        assert reference.archive_id is not None
+        assert agent.root_node.restore_output_files(reference) == reference
+    assert parse_used_tools(skill.output) == [
+        {"name": "shared-tool", "id": "output-0", "preview": expected}
+    ]
+    assert "&lt;&amp;&gt;" in skill.output
+    assert "MIDDLE" not in expected
+    assert parse_used_tools(
+        agent.root_node.read_tool_output("output-1").content
+    ) == parse_used_tools(skill.output)
+
+
+def test_node_requires_initialization_before_using_the_output_archive():
+    node = Node(name_hds="main")
+    reference = ExternalToolOutput(1, 1, 1, (OutputTextFile("old.txt", 1, 1),))
+    with pytest.raises(RuntimeError, match="output archive"):
+        node.set_output_archive("example/main")
+    with pytest.raises(RuntimeError, match="output archive"):
+        node.restore_output_files(reference)
 
 
 def test_skill_with_no_tool_outputs_has_an_empty_list(make_agent):
@@ -114,5 +175,5 @@ def test_output_reads_do_not_add_duplicate_or_ancestor_outputs(make_agent):
     parent = response.skill_executions[0]
     assert parse_used_tools(parent.children[0].output) == []
     assert parse_used_tools(parent.output) == [
-        {"name": "shared-tool", "id": "output-1"}
+        {"name": "shared-tool", "id": "output-1", "preview": '{"echo":"parent"}'}
     ]

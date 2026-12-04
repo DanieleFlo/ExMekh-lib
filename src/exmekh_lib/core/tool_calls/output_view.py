@@ -53,11 +53,15 @@ class ToolOutputView:
             RUNTIME.saved_attachment_message.format(output_id=record.id)
         )
 
-    def preview(self, limit: int, tokenizer: Tokenizer) -> str:
+    def preview(
+        self, limit: int, tokenizer: Tokenizer, *, content: str | None = None
+    ) -> str:
         """Keep useful progress or diagnostics within a model-token budget."""
         if type(limit) is not int or limit < 1:
             raise ValueError(RUNTIME_TEXT.preview_limit_must_be_a_positive_integer)
-        preview = " ".join(self._preview_content().split())
+        preview = " ".join(
+            (self._preview_content() if content is None else content).split()
+        )
         return TokenTextBudget(tokenizer, limit).truncate(
             preview, suffix=RUNTIME.preview_truncation_suffix
         )
@@ -109,6 +113,9 @@ class ToolOutputView:
                 {
                     "content-storage": "files",
                     "file-count": len(record.external_output.files),
+                    "files-available": str(
+                        record.external_output.files_available
+                    ).lower(),
                 }
                 if record.external_output is not None
                 else {}

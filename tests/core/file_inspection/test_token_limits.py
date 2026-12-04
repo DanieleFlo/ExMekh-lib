@@ -175,7 +175,9 @@ def test_read_plan_and_executor_enforce_rendered_xml_budget_for_multiline_reads(
             tmp_path, "xml_dump.txt", first["start_index"], first["end_index"]
         )
         oversized_read = read_file(tmp_path, "xml_dump.txt", 1, len(lines))
-    assert tokenizer.count_tokens(stringify_tool_result(planned_read)) == first["tokens"]
+    assert (
+        tokenizer.count_tokens(stringify_tool_result(planned_read)) == first["tokens"]
+    )
     assert tokenizer.count_tokens(stringify_tool_result(oversized_read)) > max_tokens
 
     provider = SequenceProvider(
@@ -187,7 +189,10 @@ def test_read_plan_and_executor_enforce_rendered_xml_budget_for_multiline_reads(
             AssistantMessage(
                 None,
                 tool_calls=[
-                    ToolCall("inspect", FunctionCall("inspect-file", {"path": "xml_dump.txt"}))
+                    ToolCall(
+                        "inspect",
+                        FunctionCall("inspect-file", {"path": "xml_dump.txt"}),
+                    )
                 ],
             ),
             AssistantMessage(
@@ -220,7 +225,10 @@ def test_read_plan_and_executor_enforce_rendered_xml_budget_for_multiline_reads(
             AssistantMessage(
                 None,
                 tool_calls=[
-                    ToolCall("exit", FunctionCall("exit_agent", {"text": "done", "items": []}))
+                    ToolCall(
+                        "exit",
+                        FunctionCall("exit_agent", {"text": "done", "items": []}),
+                    )
                 ],
             ),
             AssistantMessage("done"),
@@ -241,9 +249,10 @@ def test_read_plan_and_executor_enforce_rendered_xml_budget_for_multiline_reads(
         if hasattr(message, "get_tool_call_id")
     }
     assert tool_replies["read-planned"].get_external_output() is None
-    assert "1: <tag>1</tag> value=1" in parse_tool_result(
-        tool_replies["read-planned"].get_message()
-    )["content"]
+    assert (
+        "1: <tag>1</tag> value=1"
+        in parse_tool_result(tool_replies["read-planned"].get_message())["content"]
+    )
     assert tool_replies["read-oversized"].get_external_output() is not None
 
 

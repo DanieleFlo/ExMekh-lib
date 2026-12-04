@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Iterable
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -9,7 +10,10 @@ from exmekh_lib.core.agents.capabilities.resource_type import ResourceType
 from exmekh_lib.core.agents.capability.conditions import CapabilityPromptContext
 from exmekh_lib.core.agents.capability.markdown_capability import MarkdownCapability
 from exmekh_lib.core.agents.deep_skill.catalog import SkillCatalog
-from exmekh_lib.core.agents.deep_skill.metadata import DeepSkillMetadata
+from exmekh_lib.core.agents.deep_skill.metadata import (
+    DeepSkillMetadata,
+    select_inherited_tools,
+)
 from exmekh_lib.core.models.assistant_message import ToolCall
 from exmekh_lib.core.models.tool_message import ToolMessage
 
@@ -52,6 +56,9 @@ class DeepSkill(MarkdownCapability[DeepSkillMetadata]):
 
     def inherits_parent_tools(self) -> bool:
         return self.metadata.get_inherits_parent_tools()
+
+    def get_inherited_tool_names(self, parent_tools: Iterable[str]) -> tuple[str, ...]:
+        return select_inherited_tools(parent_tools, self.metadata.inherits_parent_tools)
 
     def _render_body(self) -> str:
         return self._render_with_catalog(self.render_body())

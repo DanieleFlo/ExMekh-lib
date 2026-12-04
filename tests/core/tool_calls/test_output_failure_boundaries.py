@@ -71,6 +71,9 @@ def test_file_output_reference_rejects_invalid_metadata(field, value):
         ("files", ()),
         ("files", []),
         ("files", ("invalid",)),
+        ("archive_id", 42),
+        ("archive_id", " "),
+        ("files_available", "false"),
     ],
 )
 def test_external_output_rejects_invalid_metadata(field, value):
@@ -83,6 +86,40 @@ def test_external_output_rejects_invalid_metadata(field, value):
     }
     with pytest.raises(ValueError):
         ExternalToolOutput(**fields)
+
+
+@pytest.mark.parametrize("available", [False, True])
+@pytest.mark.parametrize("archive_id", [None, "f" * 64])
+def test_external_manifest_round_trip_preserves_paths_and_availability(
+    available, archive_id
+):
+    reference = ExternalToolOutput(
+        13,
+        1,
+        10,
+        (OutputTextFile("fixture/à&<b>.txt", 13, 1),),
+        archive_id=archive_id,
+        files_available=available,
+    )
+    assert ExternalToolOutput.parse_manifest(reference.render()) == reference
+    assert ExternalToolOutput.from_dict(reference.to_dict()) == reference
+
+
+@pytest.mark.parametrize(
+    "body", ["ordinary text", "<files>", "<other><files /></other>"]
+)
+def test_external_manifest_ignores_unrelated_or_malformed_output(body):
+    assert ExternalToolOutput.parse_manifest(body) is None
+
+
+def test_external_manifest_rejects_an_invalid_availability_field():
+    rendered = ExternalToolOutput(
+        1, 1, 1, (OutputTextFile("old.txt", 1, 1),), files_available=False
+    ).render()
+    malformed = rendered.replace(
+        ">false</files_available>", ">unknown</files_available>"
+    )
+    assert ExternalToolOutput.parse_manifest(malformed) is None
 
 
 @pytest.mark.parametrize("kind", ["record", "presentation", "delivery"])

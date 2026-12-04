@@ -206,9 +206,13 @@ def test_exit_excludes_terminal_work_even_when_final_output_has_not_been_read(
         response = agent.run("start")
         execution = response.skill_executions[0]
         assert background_tools(execution.output) == []
-        assert {"name": "mock-sub-tool", "id": "output-0"} in parse_used_tools(
-            execution.output
+        work_result = next(
+            item
+            for item in parse_used_tools(execution.output)
+            if item["id"] == "output-0"
         )
+        assert work_result["name"] == "mock-sub-tool"
+        assert work_result["preview"]
         reads = [
             message
             for message in execution.history

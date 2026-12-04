@@ -43,6 +43,12 @@ class ToolOutputText:
         "Inspect and read the listed files in order with the file tools. "
         "read_tool_output returns this reference, not the original text."
     )
+    archived_files_missing: str = (
+        "The original files have expired. The paths below identify the historical output. "
+        "Search saved read-file outputs using a path to recover excerpts already read."
+    )
+    archive_failed_log: str = "Could not save or restore the tool output archive"
+    invalid_archive: str = "The tool output archive does not match its saved reference."
     failed: str = "Large output could not be exported: {error}. The original text was not delivered."
     access_denied: str = (
         "This temporary tool output is not available to this node/session."

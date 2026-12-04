@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import replace
 from xml.etree import ElementTree as ET
 
 from exmekh_lib.capabilities.tools.read_tool_output.summary import (
@@ -10,6 +11,7 @@ from exmekh_lib.capabilities.tools.read_tool_output.summary import (
 from exmekh_lib.config.runtime import RUNTIME
 from exmekh_lib.config.tool_errors import ERROR_HINTS
 from exmekh_lib.core.cache.node_cache import NodeCache
+from exmekh_lib.core.cache.tool_call_record import ToolCallRecord
 from exmekh_lib.core.models.tool import PreformattedToolResult
 from exmekh_lib.core.models.tool_output_presentation import ToolOutputPresentation
 from exmekh_lib.core.models.tool_output_reference import ToolOutputReference
@@ -106,37 +108,43 @@ class ToolOutputReader:
             runtime_output = self._read_runtime_output(manager, output_id, cursor)
             if runtime_output is not None:
                 return runtime_output
-        record = self._cache_provider().get(output_id)
+        cache = self._cache_provider()
+        record = cache.get(output_id)
         if record is not None:
-            if record.external_output is None and self._output_preparer is not None:
-                original = PreformattedToolResult(
-                    ToolOutputView(record).format_saved(None),
-                    attachments=ToolOutputView(record).attachments(),
-                )
-                prepared = self._output_preparer.prepare(
-                    ToolOutputPresentation(
-                        ToolOutputReference(record.name, record.id), original
-                    )
-                )
-                if prepared.failure is not None:
-                    return ToolOutputDelivery(prepared.as_result(original))
-                if prepared.external_output is not None:
-                    record = record.externalized(prepared.external_output)
-                    self._cache_provider().store(record)
-            view = ToolOutputView(record)
-            return ToolOutputDelivery(
-                PreformattedToolResult(
-                    view.format_saved(cursor),
-                    attachments=view.attachments(),
-                    external_output=record.external_output,
-                )
-            )
+            return ToolOutputDelivery(self._read_saved_output(cache, record, cursor))
         root = ET.Element("saved-tool-output")
         append_text_element(root, "id", output_id)
         append_text_element(root, "found", "false")
         append_text_element(root, "error_code", "output_not_found")
         append_text_element(root, "hint", ERROR_HINTS["output_not_found"])
         return ToolOutputDelivery(PreformattedToolResult(render_xml(root)))
+
+    def _read_saved_output(
+        self, cache: NodeCache, record: ToolCallRecord, cursor: int | None
+    ) -> PreformattedToolResult:
+        view = ToolOutputView(record)
+        original = PreformattedToolResult(
+            view.format_saved(None),
+            attachments=view.attachments(),
+            external_output=record.external_output,
+        )
+        result = self._prepare_read(
+            ToolOutputReference(record.name, record.id), original
+        )
+        reference = result.external_output
+        if reference is not None:
+            if reference != record.external_output:
+                record = record.externalized(reference)
+                cache.store(record)
+                return replace(
+                    result, content=ToolOutputView(record).format_saved(cursor)
+                )
+            return result
+        if cursor is None or result.delivery_failed:
+            return result
+        return PreformattedToolResult(
+            view.format_saved(cursor), attachments=result.attachments
+        )
 
     def _read_runtime_output(
         self, manager: ToolExecutionManager, output_id: str, cursor: int | None

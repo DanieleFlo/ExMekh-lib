@@ -9,6 +9,7 @@ description: >-
   <if-tool name="logic-check">Verify formal conclusions with Z3.</if-tool>
   <if-tool name="logic-consistency">Check premise consistency.</if-tool>
   <if-tool name="logic-counterexample">Find formal counterexamples.</if-tool>
+inherits-parent-tools: [inspect-file, read-file]
 optional-sub-tools:
   - search-web
   - read-web-page
@@ -18,8 +19,6 @@ optional-sub-tools:
   - logic-check
   - logic-consistency
   - logic-counterexample
-  - inspect-file
-  - read-file
 ---
 # Deep Thinking
 

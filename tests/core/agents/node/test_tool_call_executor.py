@@ -187,7 +187,11 @@ def test_skill_return_without_execution_manager_has_a_complete_header(tmp_path):
     assert root.findtext("id") == result.output_id
     assert root.find("background-tools") is None
     assert parse_used_tools(result.response.get_message()) == [
-        {"name": "mock-tool", "id": work_result.output_id}
+        {
+            "name": "mock-tool",
+            "id": work_result.output_id,
+            "preview": '{"echo":"hello"}',
+        }
     ]
     assert body == "done"
     assert result.raw_result == {"text": "done", "items": []}

@@ -6,10 +6,8 @@ description: >-
   <if-tool name="edit-file">Edit.</if-tool>
   <if-tool name="new-file">Create.</if-tool>
   <if-tool name="delete-file">Delete.</if-tool>
-inherits-parent-tools: false
+inherits-parent-tools: [inspect-file, read-file]
 optional-sub-tools:
-  - inspect-file
-  - read-file
   - edit-file
   - new-file
   - delete-file

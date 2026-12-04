@@ -66,6 +66,8 @@ class ModelText:
     external_output_must_contain_output_text_files: str = (
         "External output must contain output text files"
     )
+    invalid_output_archive_id: str = "archive_id must be a non-empty string or None."
+    invalid_output_files_availability: str = "files_available must be a boolean."
     extra_provider_data_must_be_a_mapping: str = "Extra provider data must be a mapping"
     fields_must_be_a_dictionary: str = "fields must be a dictionary"
     first_item_in_history_must_have_the_system_role: str = (
@@ -239,8 +241,8 @@ class ModelText:
     tool_output_reference_must_be_a_string: str = (
         "Tool output reference {field_name} must be a string"
     )
-    tool_output_reference_must_contain_only_name_and_id: str = (
-        "Tool output reference must contain only name and id"
+    tool_output_reference_fields: str = (
+        "Tool output reference requires name and id and accepts an optional preview"
     )
     tool_parameters_cannot_use_reserved_execution_names: str = (
         "Tool parameters cannot use reserved execution names"

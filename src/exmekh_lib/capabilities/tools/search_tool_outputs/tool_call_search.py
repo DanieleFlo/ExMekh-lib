@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -17,6 +18,12 @@ from .query import ToolOutputQuery
 from .raw_search import run as run_raw_search
 
 
+@dataclass(frozen=True, slots=True)
+class ToolOutputMatch:
+    record: ToolCallRecord
+    matched_file_text: str | None
+
+
 class ToolCallSearch:
     """Search one node's stored and runtime outputs without consuming results."""
 
@@ -28,6 +35,7 @@ class ToolCallSearch:
     ) -> None:
         self._cache = cache
         self._output_runtime = ToolOutputRuntime(execution_manager, output_preparer)
+        self._output_preparer = output_preparer
 
     def as_tool(self) -> Tool:
         return DeepTool(run_raw_search, Path.cwd(), self.search, cache_result=False)
@@ -80,7 +88,46 @@ class ToolCallSearch:
     def find(
         self, query: ToolOutputQuery
     ) -> tuple[list[ToolCallRecord], int, int | None]:
-        return query.select(self._output_records())
+        matches, total, next_offset = self.find_matches(query)
+        return [match.record for match in matches], total, next_offset
+
+    def find_matches(
+        self, query: ToolOutputQuery
+    ) -> tuple[list[ToolOutputMatch], int, int | None]:
+        page: list[ToolOutputMatch] = []
+        end = query.offset + query.limit
+        total = 0
+        for record in self._output_records():
+            if not query.matches_scope(record):
+                continue
+            text = None
+            if terms := query.missing_terms(record):
+                text = self._file_content(record)
+                folded = (text or "").casefold()
+                if any(term not in folded for term in terms):
+                    continue
+            if query.offset <= total < end:
+                page.append(ToolOutputMatch(record, text))
+            total += 1
+        return page, total, end if end < total else None
+
+    def preview_text(self, match: ToolOutputMatch) -> str | None:
+        if match.matched_file_text is not None:
+            return match.matched_file_text
+        return self._file_content(match.record)
+
+    def _file_content(self, record: ToolCallRecord) -> str | None:
+        reference = record.external_output
+        if (
+            self._output_preparer is not None
+            and reference is not None
+            and reference.files_available
+        ):
+            try:
+                return self._output_preparer.read_external_text(reference)
+            except (OSError, ValueError):
+                return None
+        return None
 
     def _output_records(self) -> tuple[ToolCallRecord, ...]:
         records = {

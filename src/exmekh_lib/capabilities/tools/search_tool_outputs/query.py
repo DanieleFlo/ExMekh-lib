@@ -1,7 +1,7 @@
 """Validated filters and pagination for a node's output search."""
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from exmekh_lib.config.runtime import RUNTIME
 from exmekh_lib.core.cache.tool_call_record import ToolCallRecord
@@ -15,24 +15,28 @@ class ToolOutputQuery:
     skill_path: str | None = None
     offset: int = 0
     limit: int = RUNTIME.memory_default_page_limit
+    _terms: tuple[str, ...] = field(init=False, repr=False)
 
     def __post_init__(self) -> None:
         if not isinstance(self.query, str):
             raise ToolTypeError(
                 RUNTIME.output_query_required, code="invalid_output_filter"
             )
-        if self.tool_name is not None and (
-            not isinstance(self.tool_name, str) or not self.tool_name.strip()
-        ):
+        object.__setattr__(self, "_terms", tuple(self.query.casefold().split()))
+        if self.tool_name is not None and not isinstance(self.tool_name, str):
             raise ToolInputError(
                 RUNTIME.output_tool_name_required, code="invalid_output_filter"
             )
-        if self.skill_path is not None and (
-            not isinstance(self.skill_path, str) or not self.skill_path.startswith("/")
-        ):
+        if self.skill_path is not None and not isinstance(self.skill_path, str):
             raise ToolInputError(
                 RUNTIME.output_skill_path_required, code="invalid_output_filter"
             )
+        tool = self._normalize_filter(self.tool_name)
+        path = self._normalize_filter(self.skill_path)
+        object.__setattr__(self, "tool_name", tool)
+        object.__setattr__(
+            self, "skill_path", None if path is None else "/" + path.lstrip("/")
+        )
         if type(self.offset) is not int or self.offset < 0:
             raise ToolInputError(
                 RUNTIME.output_offset_required, code="invalid_output_filter"
@@ -48,21 +52,19 @@ class ToolOutputQuery:
                 code="invalid_output_filter",
             )
 
-    def matches(self, record: ToolCallRecord) -> bool:
-        return (
-            (self.tool_name is None or record.name == self.tool_name)
-            and (self.skill_path is None or record.skill_path == self.skill_path)
-            and self.query.casefold()
-            in json.dumps(record.to_dict(), ensure_ascii=False).casefold()
+    @staticmethod
+    def _normalize_filter(value: str | None) -> str | None:
+        value = value.strip() if value is not None else ""
+        return value if value and value.casefold() != "null" else None
+
+    def matches_scope(self, record: ToolCallRecord) -> bool:
+        return (self.tool_name is None or record.name == self.tool_name) and (
+            self.skill_path is None or record.skill_path == self.skill_path
         )
 
-    def select(
-        self, records: tuple[ToolCallRecord, ...]
-    ) -> tuple[list[ToolCallRecord], int, int | None]:
-        matches = [record for record in records if self.matches(record)]
-        end = self.offset + self.limit
-        return (
-            matches[self.offset : end],
-            len(matches),
-            end if end < len(matches) else None,
-        )
+    def missing_terms(self, record: ToolCallRecord) -> tuple[str, ...]:
+        """Return query terms that need to be checked against exported text."""
+        if not self._terms:
+            return ()
+        metadata = json.dumps(record.to_dict(), ensure_ascii=False).casefold()
+        return tuple(term for term in self._terms if term not in metadata)

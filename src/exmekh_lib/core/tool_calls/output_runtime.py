@@ -18,7 +18,7 @@ from exmekh_lib.core.tool_calls.output_preparer import (
     PreparedToolOutput,
     ToolOutputPreparer,
 )
-from exmekh_lib.utils.xml import stringify_tool_result
+from exmekh_lib.core.tool_calls.output_view import ToolOutputView
 
 
 @dataclass(frozen=True, slots=True)
@@ -95,7 +95,7 @@ class ToolOutputRuntime:
         records = dict(stored)
         if self._manager is not None:
             for execution in self._manager.output_snapshots():
-                if execution.is_finished:
+                if execution.is_finished and execution.external_output is None:
                     self.publish_final(execution)
             records.update(
                 {record.id: record for record in self._manager.output_records(stored)}
@@ -105,11 +105,16 @@ class ToolOutputRuntime:
         prepared_records: list[ToolCallRecord] = []
         for record in records.values():
             if record.external_output is not None:
-                prepared_records.append(record)
+                reference = self._preparer.check_external_files(record.external_output)
+                prepared_records.append(
+                    record
+                    if reference is record.external_output
+                    else record.externalized(reference)
+                )
                 continue
             presentation = ToolOutputPresentation(
                 ToolOutputReference(record.name, record.id),
-                PreformattedToolResult(stringify_tool_result(record.result)),
+                PreformattedToolResult(ToolOutputView(record).content()),
             )
             prepared = self._preparer.prepare(presentation)
             if prepared.external_output is not None:

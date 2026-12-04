@@ -178,7 +178,9 @@ def make_sdk_node(tmp_path, monkeypatch, steps, *, streaming=False, hooks=None):
     hds = tmp_path / "capabilities" / "hds"
     hds.mkdir(parents=True)
     (hds / "main.md").write_text(
-        "---\ndescription: Edit files.\nexit-tool: exit_agent\nsub-skills:\n  - file-processing\n---\nUse {{!file-processing}}."
+        "---\ndescription: Edit files.\nexit-tool: exit_agent\n"
+        "sub-tools: [inspect-file, read-file]\nsub-skills: [file-processing]\n"
+        "---\nUse {{!file-processing}}."
     )
     node = Node(
         [hds.parent],

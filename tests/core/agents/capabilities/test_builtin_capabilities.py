@@ -7,6 +7,7 @@ from exmekh_lib.config.storage import DEFAULT_STORAGE_SETTINGS
 from exmekh_lib.config.web import WEB_NAVIGATION
 from exmekh_lib.core.agents.capabilities.capabilities import Capabilities
 from exmekh_lib.core.agents.node import DefaultCapabilities, Node
+from exmekh_lib.core.agents.node.agentic_scope import AgenticScope
 from exmekh_lib.core.cache.cache_manager import CacheManager
 from exmekh_lib.core.cache.session_cache import SessionCache
 from exmekh_lib.core.models.assistant_message import AssistantMessage
@@ -119,8 +120,19 @@ def test_loads_builtin_assistant_capabilities(tmp_path: Path) -> None:
         "deep-thinking",
         "file-processing",
     )
-    assert main_hds.get_sub_tool_names() == ("generate-image",)
+    assert main_hds.get_sub_tool_names() == (
+        "inspect-file",
+        "read-file",
+        "generate-image",
+    )
     assert main_hds.get_exit_tool_name() == "exit_agent"
+    scope = AgenticScope(main_hds, main_hds.get_exit_tool_name())
+    for skill in capabilities.deep_skills:
+        file_tools = {"inspect-file", "read-file"}
+        assert file_tools.isdisjoint(skill.get_sub_tool_names())
+        allowed = scope.get_allowed_tool_names((skill,), depth=1)
+        assert file_tools.issubset(allowed)
+        assert "generate-image" not in allowed
 
 
 def test_mock_tool_is_loaded_only_from_test_fixtures(tmp_path: Path) -> None:
@@ -153,13 +165,10 @@ def test_builtin_client_receives_contextual_tool_descriptions(tmp_path: Path) ->
     request_tools = provider.requests[0].get_tools()
     assert request_tools is not None
     descriptions = {tool.name: tool.description for tool in request_tools.get_tools()}
-    assert (
-        descriptions["inspect-file"]
-        == "Requires an open skill: 'deep-thinking', 'file-processing'."
-    )
+    for name in ("inspect-file", "read-file"):
+        assert name in provider.requests[0].get_extra()["agentic"]["allowed_tools"]
+        assert "Requires an open skill" not in descriptions[name]
     scoped = {
-        "inspect-file": "Requires an open skill: 'deep-thinking', 'file-processing'.",
-        "read-file": "Requires an open skill: 'deep-thinking', 'file-processing'.",
         "edit-file": "Requires open skill 'file-processing'.",
         "new-file": "Requires open skill 'file-processing'.",
         "delete-file": "Requires open skill 'file-processing'.",

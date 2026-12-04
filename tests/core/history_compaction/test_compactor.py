@@ -260,7 +260,7 @@ def test_file_inspection_facts_ignores_malformed_and_unsupported_entries():
                 name="inspect-file",
             ),
             *output_batch(
-                "<other><ok type=\"boolean\">true</ok></other>",
+                '<other><ok type="boolean">true</ok></other>',
                 call_id="wrong-root",
                 output_id="wrong-root",
                 name="inspect-file",

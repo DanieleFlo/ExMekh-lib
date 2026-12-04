@@ -44,6 +44,7 @@ from exmekh_lib.core.history_compaction.projection import compaction_spans
 from exmekh_lib.core.models.assistant_message import FunctionCall, ToolCall
 from exmekh_lib.core.models.client import Client
 from exmekh_lib.core.models.client_request import ClientRequest
+from exmekh_lib.core.models.external_tool_output import ExternalToolOutput
 from exmekh_lib.core.models.provider_request import ProviderRequest
 from exmekh_lib.core.models.provider_response import ProviderResponse
 from exmekh_lib.core.models.provider_stream_event import (
@@ -92,9 +93,10 @@ class NodeRuntime(ProviderEventHandler):
         self._node_id = f"{config.get_hds_name()}-{uuid4().hex}"
         self._tool_cache: NodeCache | None = None
         self._execution_history = ExecutionHistory()
+        self._output_files = OutputFileWorkspace(self._get_tool_cache, config.work_root)
         self._output_preparer = ToolOutputPreparer(
             config.provider.get_tokenizer(),
-            OutputFileWorkspace(self._get_tool_cache, config.work_root, None),
+            self._output_files,
         )
         self._execution_manager = ToolExecutionManager()
         self._result_recorder = ToolResultRecorder(
@@ -305,7 +307,7 @@ class NodeRuntime(ProviderEventHandler):
         compactor = HistoryCompactor(
             self._config.provider,
             output_lookup=records.get,
-            files=self._output_preparer.files,
+            files=self._output_files,
             budget=self._compaction_budget,
             on_progress=lambda progress: self._config.emit_stream(
                 DeepAgentCompactionProgressEvent(
@@ -444,6 +446,12 @@ class NodeRuntime(ProviderEventHandler):
             skill_executions=self._executor.skill_executions,
         )
 
+    def set_output_archive(self, namespace: str) -> None:
+        self._output_files.set_archive(namespace)
+
+    def restore_output_files(self, reference: ExternalToolOutput) -> ExternalToolOutput:
+        return self._output_files.restore(reference)
+
     def restore_history(
         self,
         messages: Sequence[Message[Any]],
@@ -535,7 +543,9 @@ class NodeRuntime(ProviderEventHandler):
             self._client.add_user_message(message)
             self._result_recorder.persist_steering(
                 message,
-                self._executor.record_runtime_output("interactive_call_interrupted"),
+                self._executor.record_runtime_output(
+                    "interactive_call_interrupted", message
+                ),
                 self._executor.skill_path,
                 name="interactive_call_interrupted",
             )
@@ -746,7 +756,7 @@ class NodeRuntime(ProviderEventHandler):
             assert event.message is not None
             self._result_recorder.persist_steering(
                 event.message,
-                self._executor.record_steering_output(),
+                self._executor.record_steering_output(event.message),
                 self._executor.skill_path,
             )
         self._config.emit_stream(

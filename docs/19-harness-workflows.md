@@ -87,11 +87,11 @@ availability; conditions neither load a resource nor grant permission.
 Required/optional declarations, hook selection and automatic-call override
 contracts are specified in [Capabilities](04-capabilities-and-catalog.md).
 
-In the standard `main`, `deep-thinking` and `file-processing` are skill entry
-points; their file/research tools become callable inside the appropriate skill.
+The standard `main` exposes `inspect-file` and `read-file` directly. Both
+`deep-thinking` and `file-processing` inherit those two tools. Research tools
+belong to `deep-thinking`, and file changes belong to `file-processing`.
 Selected runtime tools such as `bash`, memory readers and execution control
-remain available across skill scopes. Inherited ordinary tools depend on
-`inherits-parent-tools`; the bundled file skill sets it to `false`.
+remain available across skill scopes.
 By default, internal tool parameter descriptions arrive in the skill's generated
 catalog. `parameter_descriptions_in_schema=True` on `DeepAgent` moves them back
 to the provider schemas without changing execution.

@@ -12,6 +12,7 @@ class ToolOutputReference:
 
     name: str
     id: str
+    preview: str | None = None
 
     def __post_init__(self) -> None:
         for field_name, value in (("name", self.name), ("id", self.id)):
@@ -27,16 +28,23 @@ class ToolOutputReference:
                         field_name=field_name
                     )
                 )
+        if self.preview is not None and not isinstance(self.preview, str):
+            raise TypeError(
+                MODEL_TEXT.tool_output_reference_must_be_a_string.format(
+                    field_name="preview"
+                )
+            )
 
     def to_dict(self) -> dict[str, str]:
-        return {"name": self.name, "id": self.id}
+        data = {"name": self.name, "id": self.id}
+        if self.preview is not None:
+            data["preview"] = self.preview
+        return data
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> ToolOutputReference:
         if not isinstance(data, dict):
             raise TypeError(MODEL_TEXT.tool_output_reference_must_be_a_dictionary)
-        if set(data) != {"name", "id"}:
-            raise ValueError(
-                MODEL_TEXT.tool_output_reference_must_contain_only_name_and_id
-            )
-        return cls(name=data["name"], id=data["id"])
+        if set(data) not in ({"name", "id"}, {"name", "id", "preview"}):
+            raise ValueError(MODEL_TEXT.tool_output_reference_fields)
+        return cls(name=data["name"], id=data["id"], preview=data.get("preview"))

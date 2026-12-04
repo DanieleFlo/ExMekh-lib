@@ -104,29 +104,35 @@ def main() -> None:
         format=cli_settings.presentation.log_format,
     )
     provider_settings = ProviderSettings.from_environment()
-    provider = LocalProvider(model=provider_settings.model, api=provider_settings.api)
-    deep_agent = DeepAgent(
-        provider=provider,
-        node=_build_root_node(cli_settings),
-        work_root=Path.cwd(),
-        on_stream=StreamPrinter(cli_settings.presentation),
-    )
-    print(cli_settings.presentation.tools_label)
+    with LocalProvider(
+        model=provider_settings.model, api=provider_settings.api
+    ) as provider:
+        deep_agent = DeepAgent(
+            provider=provider,
+            node=_build_root_node(cli_settings),
+            work_root=Path.cwd(),
+            on_stream=StreamPrinter(cli_settings.presentation),
+        )
+        _run_repl(deep_agent, cli_settings.presentation)
+
+
+def _run_repl(deep_agent: DeepAgent, presentation: CliPresentation) -> None:
+    print(presentation.tools_label)
     print(deep_agent.get_tools_text())
-    print(cli_settings.presentation.separator)
+    print(presentation.separator)
     while True:
-        user_message = input(cli_settings.presentation.user_prompt)
-        if user_message.lower() in cli_settings.presentation.exit_commands:
-            print(cli_settings.presentation.exit_message)
+        user_message = input(presentation.user_prompt)
+        if user_message.lower() in presentation.exit_commands:
+            print(presentation.exit_message)
             break
         response = deep_agent.run(user_message=user_message)
-        print(cli_settings.presentation.response_label, response.get_message())
+        print(presentation.response_label, response.get_message())
         print(
-            cli_settings.presentation.history_label,
+            presentation.history_label,
             json.dumps(response.history, indent=2, ensure_ascii=True),
         )
         print(
-            cli_settings.presentation.skill_history_label,
+            presentation.skill_history_label,
             json.dumps(response.get_history_tree(), indent=2, ensure_ascii=True),
         )
 

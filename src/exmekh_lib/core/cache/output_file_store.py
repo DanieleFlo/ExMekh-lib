@@ -64,6 +64,10 @@ class _FileLease:
         self._stream.close()
 
 
+class OutputFilesUnavailableError(OSError):
+    """The destination exists but its immutable snapshot is no longer readable."""
+
+
 class OutputFileSession:
     """One lease per cache session/workroot, with node-scoped immutable files."""
 
@@ -149,7 +153,7 @@ class OutputFileSession:
                     for path in paths
                 ):
                     return paths
-                raise OSError(
+                raise OutputFilesUnavailableError(
                     CACHE_TEXT.previously_exported_output_files_are_unavailable
                 )
             staging = Path(
@@ -197,6 +201,15 @@ class OutputFileSession:
             return content.decode(
                 CACHE_FORMAT.output_text_encoding, CACHE_FORMAT.output_text_errors
             )
+
+    def owns_file(self, node_id: str, path: Path) -> bool:
+        """Check registration and identity without opening an output file."""
+        with self._lock:
+            try:
+                self._registered_file(node_id, path)
+            except (OSError, ValueError):
+                return False
+            return True
 
     def read_limit(self, node_id: str, path: Path, default: int) -> int:
         """Allow only registered files of this node; large multiline files are readable."""

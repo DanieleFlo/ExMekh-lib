@@ -75,6 +75,7 @@ class RuntimeSettings:
     sub_agent_argument_names: frozenset[str] = frozenset({"sub_agent", "text"})
     memory_preview_tokens: int = 240
     preview_truncation_suffix: str = "…"
+    skill_output_preview_edge_tokens: int = 10
     memory_default_page_limit: int = 20
     memory_max_page_limit: int = 100
     history_min_page_limit: int = 2
@@ -157,7 +158,8 @@ class RuntimeSettings:
             "with attachments across scopes of this node; prefer canonical output IDs. "
             "</if-tool>"
             f'<if-tool name="{self.search_tool_name}">'
-            f"{self.search_tool_name} locates saved/running outputs; previews are not full evidence."
+            f"{self.search_tool_name} locates saved/running outputs across this node. "
+            "Omit skill_path unless you know the exact path. Use the result's id with read_tool_output."
             "</if-tool>\n"
             "Tools exposing execution_mode accept 'wait' (default) or 'background' "
             "(return immediately). wait_seconds defaults to "
@@ -179,10 +181,11 @@ class RuntimeSettings:
             "the original scope instance; after exit, read explicitly. "
             "</if-tool>"
             "Transient outputs expire with the runtime; jobs do not resume after restart.\n"
-            "Large outputs return temporary file manifests, also on retrieval or in items. "
+            "Large output manifests list file paths. Use the paths from the latest read; "
+            "files_available=false identifies expired files. "
             f'<if-tool name="{DEFAULT_CAPABILITIES.read_file}" scope="reachable">'
-            f"Enter a skill exposing {DEFAULT_CAPABILITIES.read_file} if needed; "
-            "inspect and read listed files in order. "
+            f"Inspect and read the listed files in order with {DEFAULT_CAPABILITIES.read_file} "
+            "in a scope where it is available. "
             "</if-tool>"
             "Check status and domain results separately: final does not mean success. "
             "Before retrying failed or partially delivered work, check effects already applied."
@@ -229,8 +232,11 @@ class RuntimeSettings:
         )
 
     search_tool_outputs_description: str = (
-        "Find this node's saved/running outputs and steering. Returns paginated previews, "
-        "status and output IDs; optional text, tool-name and exact skill-path filters."
+        "Find saved/running outputs and steering across this node's skills. "
+        "query matches all keywords in arguments, metadata or available output text, ignoring case. "
+        "Omit skill_path to search all skills. Use '/' for root or '/deep-thinking' for one exact skill. "
+        "tool_name is optional and exact. Continue with next-offset. Pass a result's id as "
+        "output_id to read_tool_output for the full result or its file paths."
     )
 
 

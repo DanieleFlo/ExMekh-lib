@@ -152,6 +152,12 @@ class SessionCache:
                 self._output_files[root] = OutputFileSession(root)
             return self._output_files[root]
 
+    def owns_output_file(self, root: Path, node_id: str, path: Path) -> bool:
+        """Check a registered output without starting a file session."""
+        with self._lock:
+            files = self._output_files.get(root.resolve())
+            return files is not None and files.owns_file(node_id, path)
+
     def __enter__(self) -> Self:
         self._ensure_active()
         return self

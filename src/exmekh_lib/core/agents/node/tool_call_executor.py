@@ -34,6 +34,7 @@ from exmekh_lib.core.models.tool_message import ToolMessage
 from exmekh_lib.core.models.tool_output_presentation import ToolOutputPresentation
 from exmekh_lib.core.models.tool_output_reference import ToolOutputReference
 from exmekh_lib.core.models.tool_result import ToolResult
+from exmekh_lib.core.models.user_message import UserMessage
 from exmekh_lib.core.models.xml_header import XmlHeader
 from exmekh_lib.core.tool_calls.execution_manager import (
     ExecutionLaunch,
@@ -82,7 +83,12 @@ class ToolCallExecutor:
         capability_prompts: CapabilityPrompts | None = None,
     ) -> None:
         self._client = client
-        self._output_formatter = ToolOutputFormatter(client)
+        self._output_formatter = ToolOutputFormatter(
+            client,
+            read_files=output_preparer.read_external_text
+            if output_preparer is not None
+            else None,
+        )
         self._output_preparer = output_preparer
         self._exit_tool = exit_tool
         self._depth = initial_depth
@@ -186,13 +192,19 @@ class ToolCallExecutor:
             call, batch_call_id=self._agentic_scope.pending_return_call_id
         )
 
-    def record_steering_output(self) -> str:
+    def record_steering_output(self, message: UserMessage) -> str:
         """Expose saved guidance in every enclosing skill's output references."""
-        return self.record_runtime_output(RUNTIME.steering_output_name)
+        return self.record_runtime_output(RUNTIME.steering_output_name, message)
 
-    def record_runtime_output(self, name: str) -> str:
+    def record_runtime_output(self, name: str, message: UserMessage) -> str:
         output_id = self._output_formatter.generate_output_id()
-        self._skill_executions.record_tool_output(name, output_id)
+        if self._skill_executions.depth:
+            text = "\n".join(
+                part for part in message.iter_content_parts() if isinstance(part, str)
+            )
+            self._skill_executions.record_tool_output(
+                name, output_id, self._output_formatter.preview(text)
+            )
         return output_id
 
     def execute(
@@ -223,12 +235,9 @@ class ToolCallExecutor:
             return self._run_deep_skill(
                 tool_call, thinking=thinking, history_position=history_position
             )
-        result = self._run_tool(
+        return self._run_tool(
             tool_call, thinking_annotation_provider=thinking_annotation_provider
         )
-        if result.output_id is not None:
-            self._skill_executions.record_tool_output(tool_call.name, result.output_id)
-        return result
 
     def _run_deep_skill(
         self,
@@ -431,7 +440,40 @@ class ToolCallExecutor:
         self._file_tools.record_result(
             called_tool.tool_call, result, execution_result.response
         )
+        if self._skill_executions.depth and execution_result.output_id is not None:
+            source = (
+                execution_result.response if execution_result.failed else tool_response
+            )
+            value = (
+                execution_result.raw_result
+                if execution_result.failed
+                else output.value()
+            )
+            preview = None
+            if snapshot is None or snapshot.is_finished:
+                preview = self._output_formatter.preview_result(
+                    value,
+                    source.get_message(),
+                    source.get_external_output(),
+                )
+            self._skill_executions.record_tool_output(
+                called_tool.name,
+                execution_result.output_id,
+                preview,
+            )
         return execution_result
+
+    def _finished_tool_preview(self, reference: ToolOutputReference) -> str | None:
+        manager = self._execution_manager
+        if manager is None or (snapshot := manager.by_output_id(reference.id)) is None:
+            return None
+        if not snapshot.is_finished:
+            return None
+        return self._output_formatter.preview_result(
+            snapshot.record_result(),
+            snapshot.output_content(),
+            snapshot.external_output,
+        )
 
     def _prepare_result(
         self, result: ToolExecutionResult, *, budget_text: str | None = None
@@ -539,14 +581,16 @@ class ToolCallExecutor:
             )
 
         if self._skill_executions.depth:
-            elapsed_seconds = self._skill_executions.current.elapsed_seconds
+            skill = self._skill_executions.current
+            skill.fill_tool_previews(self._finished_tool_preview)
+            elapsed_seconds = skill.elapsed_seconds
             content, output_id = self._output_formatter.format_skill_return(
-                self._skill_executions.current.name,
+                skill.name,
                 content,
                 thinking=thinking,
                 annotation_provider=thinking_annotation_provider,
                 background_tools=self._running_tool_outputs(),
-                used_tools=self._skill_executions.current.used_tools,
+                used_tools=skill.used_tools,
                 elapsed_seconds=elapsed_seconds,
             )
             return self._close_deep_skill(

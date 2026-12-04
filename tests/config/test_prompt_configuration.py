@@ -8,6 +8,8 @@ from exmekh_lib.config import file_editing, file_inspection, reasoning
 from exmekh_lib.config.capabilities import CAPABILITY_FORMAT
 from exmekh_lib.config.runtime import RUNTIME
 from exmekh_lib.core.agents.capabilities.capabilities import Capabilities
+from exmekh_lib.core.agents.capabilities.prompts import CapabilityPrompts
+from exmekh_lib.core.agents.node.agentic_scope import AgenticScope
 from exmekh_lib.core.file_inspection import edit_filesystem, reading
 from exmekh_lib.core.file_inspection.errors import FileInspectionError
 from exmekh_lib.core.models.annotation_schema import (
@@ -41,7 +43,13 @@ def test_bundled_prompts_and_signatures_follow_changed_defaults(tmp_path, monkey
         in tools["inspect-file"].get_description()
     )
     assert "<=2 labelled page images" in tools["read-file"].get_description()
-    file_prompt = skills["file-processing"].render_instructions("")
+    file_skill = skills["file-processing"]
+    hds = capabilities.get_hds("main")
+    scope = AgenticScope(hds, hds.get_exit_tool_name())
+    context = CapabilityPrompts(capabilities, ()).skill_context(
+        file_skill.name, scope.get_allowed_tool_names((file_skill,), depth=1)
+    )
+    file_prompt = file_skill.render_instructions("", context=context)
     assert "at most 2 pages" in file_prompt and "72 DPI" in file_prompt
     assert (
         tools["date-time"].get_signature().parameters["timezone"].default

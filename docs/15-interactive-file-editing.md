@@ -1,6 +1,6 @@
 # Literal file editing and separate creation/deletion
 
-The file-processing skill exposes inspect-file, read-file, edit-file,
+The file-processing skill inherits inspect-file and read-file from the HDS and exposes edit-file,
 new-file and delete-file. Model-facing results retain the shared XML renderer;
 tool arguments and exported history retain their JSON transport.
 

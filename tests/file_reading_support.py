@@ -99,7 +99,7 @@ def initialize_reading_node(provider, directory: Path) -> Node:
     hds.mkdir(parents=True)
     (hds / "main.md").write_text(
         "---\ndescription: Read workspace files.\nexit-tool: exit_agent\n"
-        "sub-skills:\n  - file-processing\n---\n"
+        "sub-tools: [inspect-file, read-file]\nsub-skills: [file-processing]\n---\n"
         "Use {{!file-processing}} for requested file reads. Follow the requested output format. "
         "After the skill returns its answer, repeat that answer and stop; do not call more tools."
     )

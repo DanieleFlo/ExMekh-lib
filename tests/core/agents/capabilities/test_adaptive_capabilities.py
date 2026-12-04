@@ -175,8 +175,8 @@ def test_hds_conditions_distinguish_direct_reachable_and_selected(tmp_path):
         "custom",
         skills=(names.file_processing,),
         body=(
-            '<if-tool name="read-file">DIRECT</if-tool>'
-            '<if-tool name="read-file" scope="reachable">REACHABLE</if-tool>'
+            '<if-tool name="edit-file">DIRECT</if-tool>'
+            '<if-tool name="edit-file" scope="reachable">REACHABLE</if-tool>'
             '<if-tool name="calculate" scope="selected">SELECTED</if-tool>'
             '<if-tool name="calculate" scope="reachable">UNREACHABLE</if-tool>'
             '<if-skill name="file-processing">OPEN {{!file-processing}}</if-skill>'
@@ -185,7 +185,7 @@ def test_hds_conditions_distinguish_direct_reachable_and_selected(tmp_path):
     node, data, _ = initialize(tmp_path, True, paths=[path], name="custom")
     assert data.get_hds("custom").get_hds() == "REACHABLESELECTEDOPEN file-processing"
     entries = {entry.name: entry for entry in node.get_capability_inventory().entries}
-    assert entries[names.read_file].reachable and not entries[names.read_file].direct
+    assert entries[names.edit_file].reachable and not entries[names.edit_file].direct
     assert not entries[names.calculate].reachable
 
 

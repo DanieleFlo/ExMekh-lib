@@ -17,12 +17,18 @@ def test_references_preserve_opaque_identifiers_and_are_immutable():
         reference.id = "changed"
 
 
+def test_reference_round_trips_an_optional_preview():
+    data = {"name": "work", "id": "output", "preview": "<head>…<&tail>"}
+    assert ToolOutputReference.from_dict(data).to_dict() == data
+
+
 @pytest.mark.parametrize(
     ("data", "error"),
     [
         ([], TypeError),
         ({"name": "work"}, ValueError),
         ({"name": "work", "id": "output", "args": {}}, ValueError),
+        ({"name": "work", "id": "output", "preview": []}, TypeError),
         ({"name": 1, "id": "output"}, TypeError),
         ({"name": "work", "id": None}, TypeError),
         ({"name": " ", "id": "output"}, ValueError),

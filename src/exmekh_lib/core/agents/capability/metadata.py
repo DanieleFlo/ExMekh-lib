@@ -172,22 +172,6 @@ class CapabilityMetadataParser:
 
         return value
 
-    @staticmethod
-    def _parse_boolean(
-        data: dict[str, Any],
-        field: MetadataFieldSpec,
-        *,
-        default: bool,
-    ) -> bool:
-        value = data.get(field.key, default)
-
-        if not isinstance(value, bool):
-            raise TypeError(
-                AGENT_TEXT.metadata_field_must_be_a_boolean.format(field_key=field.key)
-            )
-
-        return value
-
     def _parse_string_collection(
         self,
         data: dict[str, Any],
