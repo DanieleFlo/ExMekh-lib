@@ -155,6 +155,39 @@ class RuntimeText:
         "Tool output summary unavailable; returning full output"
     )
     unknown_tool_call_id: str = "Unknown tool call ID '{call_id}'"
+    active_skills_must_contain_only_restored_skill_frames: str = (
+        "active_skills must contain only RestoredSkillFrame instances"
+    )
+    completed_skills_must_contain_only_restored_skill_executions: str = (
+        "completed_skills must contain only RestoredSkillExecution instances"
+    )
+    restored_skill_bounds_must_be_non_negative_integers: str = "Restored completed skill start_index and end_index must be non-negative integers with end_index >= start_index"
+    restored_skill_history_must_contain_only_messages: str = (
+        "Restored completed skill history must contain only Message instances"
+    )
+    restored_skill_opening_call_not_found: str = "Restored skill '{name}' call ID '{call_id}' was not found in the assistant message at index {start_index}"
+    restored_skill_opening_message_must_be_assistant: str = "Restored skill '{name}' at index {start_index} does not point to an assistant message"
+    restored_skill_opening_reply_missing: str = (
+        "Restored skill '{name}' is missing its opening tool reply"
+    )
+    restored_skill_not_allowed_in_scope: str = (
+        "Restored skill '{name}' is not allowed in scope '{scope}'"
+    )
+    restored_skill_output_must_be_a_string: str = (
+        "Restored completed skill output must be a string"
+    )
+    restored_skill_start_index_must_be_an_integer: str = (
+        "Restored skill start_index must be an integer"
+    )
+    restored_skill_start_index_out_of_range: str = (
+        "Restored skill '{name}' start_index {start_index} is outside restored history"
+    )
+    restored_skill_start_indices_must_be_strictly_increasing: str = (
+        "Active restored skill start_index values must be strictly increasing"
+    )
+    restored_skill_used_tools_must_contain_only_references: str = (
+        "Restored skill used_tools must contain only ToolOutputReference instances"
+    )
     use_text_result_items_or_text_items_id_output: str = '{diagnostic} Use {tool_name}(text="<result>", items=[]) or {tool_name_2}(text="… {{{{<id-output>}}}} …", items=["<id-output>"].'
 
 

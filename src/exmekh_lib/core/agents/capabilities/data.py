@@ -134,6 +134,19 @@ class CapabilitiesData:
             )
         )
 
+    def get_deep_skill(self, name: str) -> DeepSkill:
+        for skill in self.deep_skills:
+            if skill.get_name() == name:
+                return skill
+        available_skills = (
+            ", ".join(skill.get_name() for skill in self.deep_skills) or "none"
+        )
+        raise ValueError(
+            AGENT_TEXT.deep_skill_not_found_available_skills.format(
+                name=name, available_skills=available_skills
+            )
+        )
+
     def get_exit_tool(self, name: str) -> ExitTool:
         for tool in self.exit_tools:
             if tool.get_name() == name:

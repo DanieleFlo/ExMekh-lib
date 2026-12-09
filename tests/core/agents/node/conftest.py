@@ -32,7 +32,13 @@ def make_agent(tmp_path: Path):
         agents = []
 
         def build(
-            provider, *tools, persistent=True, on_stream=None, children=(), include=()
+            provider,
+            *tools,
+            persistent=True,
+            on_stream=None,
+            children=(),
+            include=(),
+            depth=0,
         ):
             directory = tmp_path / f"agent-{len(agents)}"
             path = _write_nested_capabilities(directory)
@@ -44,6 +50,7 @@ def make_agent(tmp_path: Path):
                 [path],
                 name_hds="main",
                 persistent_history=persistent,
+                depth=depth,
                 children=children,
                 default_capabilities=DefaultCapabilities(
                     harness=False,

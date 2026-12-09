@@ -63,12 +63,18 @@ from exmekh_lib.interfaces.message import Message
 from exmekh_lib.interfaces.provider import ProviderRequestRejectedError
 
 from .node_runtime_config import NodeRuntimeConfig
+from .skill_restore import SkillRestorePlan
 from .thinking_annotation import ThinkingAnnotationResolver
 from .tool_call_executor import ToolCallExecutor
 from .tool_call_resolver import ResolvedToolCall, ToolCallResolver
 from .tool_result_recorder import ToolResultRecorder
 from .turn_control import TurnControl
-from .types import NodeUserMessage, ToolExecutionResult
+from .types import (
+    NodeUserMessage,
+    RestoredSkillExecution,
+    RestoredSkillFrame,
+    ToolExecutionResult,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -412,8 +418,8 @@ class NodeRuntime(ProviderEventHandler):
         pending_result = self._execution_manager.next_delivery(
             self._executor.skill_scope_ids
         )
+        input_message = UserMessage(content=user_message)
         if pending_result is not None and self._has_read_tool():
-            input_message = UserMessage(content=user_message)
             self._client.add_user_message(input_message)
             self._deliver_completed_tool_outputs()
             try:
@@ -425,11 +431,17 @@ class NodeRuntime(ProviderEventHandler):
         else:
             response = self._client.continue_with_user_messages(
                 self._turn_control.take_user_messages(),
-                initial_message=UserMessage(content=user_message),
+                initial_message=input_message,
                 extra=self._executor.build_agentic_extra(),
                 tool_choice=self._current_tool_choice(),
                 streaming=self._config.is_streaming(),
                 on_event=self,
+            )
+        if self._executor.has_active_skill:
+            self._result_recorder.persist_steering(
+                input_message,
+                self._executor.record_steering_output(input_message),
+                self._executor.skill_path,
             )
         response = self._route_until_complete(response)
         logger.info(
@@ -457,18 +469,31 @@ class NodeRuntime(ProviderEventHandler):
         messages: Sequence[Message[Any]],
         restore_execution_state: Callable[[ExecutionHistory, NodeCache], None]
         | None = None,
+        *,
+        active_skills: Sequence[RestoredSkillFrame] = (),
+        completed_skills: Sequence[RestoredSkillExecution] = (),
     ) -> None:
-        """Restore messages and tool state for a persistent node."""
+        """Restore messages, tool state, and optional skill scopes for a persistent node."""
         if not self._config.is_persistent_history():
             raise ValueError(
                 RUNTIME_TEXT.cannot_restore_history_for_a_non_persistent_node
             )
-        self._client.replace_history_from(1, list(messages))
+        restored_messages = tuple(messages)
+        plan = SkillRestorePlan.build(
+            restored_messages,
+            active_skills=active_skills,
+            completed_skills=completed_skills,
+            capabilities=self._config.capabilities,
+            hds=self._config.hds,
+        )
+        self._client.replace_history_from(1, restored_messages)
         if restore_execution_state is not None:
             restore_execution_state(
                 self._execution_history,
                 self._get_tool_cache(),
             )
+        self._pending_batches.clear()
+        self._executor.restore_skills(plan, self._execution_history)
 
     def _route_until_complete(self, response: ProviderResponse) -> ProviderResponse:
         while True:

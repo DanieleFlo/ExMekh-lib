@@ -10,7 +10,7 @@ from exmekh_lib.core.agents.capabilities.inventory import (
 from exmekh_lib.core.models.tool_hooks import ToolHooks
 
 from .node import Node
-from .types import NodeUserMessage
+from .types import NodeUserMessage, RestoredSkillExecution, RestoredSkillFrame
 
 __all__ = [
     "DeepSkillOverride",
@@ -19,6 +19,8 @@ __all__ = [
     "DefaultCapabilities",
     "Node",
     "NodeUserMessage",
+    "RestoredSkillExecution",
+    "RestoredSkillFrame",
     "ToolHooks",
     "ToolOverride",
 ]

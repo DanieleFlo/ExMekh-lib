@@ -68,6 +68,13 @@ class ExecutionHistory:
         self._entries.append(entry)
         return entry
 
+    def ensure_call(self, name: str, call_id: str) -> ExecutionHistoryEntry:
+        """Reuse the latest matching invocation or record it if absent."""
+        for entry in reversed(self._entries):
+            if entry.call_id == call_id and entry.name == name:
+                return entry
+        return self.record(name, call_id)
+
     def attach_output(
         self,
         call_id: str,

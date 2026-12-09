@@ -22,6 +22,7 @@ class AgenticScope:
         self._agent_context_id = self._resolved_context_id(agent_context_id, hds)
         self._validate_resolved_context_id()
         self._pending_return_skill_call_id: str | None = None
+        self._return_uses_checkpoint = False
 
     @staticmethod
     def _resolved_context_id(agent_context_id: str | None, hds: HDS) -> str:
@@ -63,7 +64,10 @@ class AgenticScope:
             "allowed_tools": allowed_tools,
             "allowed_skills": allowed_skills,
         }
-        if self._pending_return_skill_call_id is not None:
+        if (
+            self._pending_return_skill_call_id is not None
+            and self._return_uses_checkpoint
+        ):
             agentic["operation"] = "return"
             agentic["skill_call_id"] = self._pending_return_skill_call_id
 
@@ -92,8 +96,11 @@ class AgenticScope:
                     )
                 )
 
-    def register_skill_return(self, skill_call_id: str) -> None:
+    def register_skill_return(
+        self, skill_call_id: str, *, use_checkpoint: bool
+    ) -> None:
         self._pending_return_skill_call_id = skill_call_id
+        self._return_uses_checkpoint = use_checkpoint
 
     def acknowledge_extra(self) -> None:
         self._pending_return_skill_call_id = None

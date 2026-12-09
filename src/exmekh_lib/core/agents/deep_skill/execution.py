@@ -1,9 +1,10 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from copy import deepcopy
 from dataclasses import dataclass, field, replace
+from itertools import pairwise
 from time import monotonic
 from typing import Any
 
@@ -30,6 +31,7 @@ class DeepSkillExecution:
     history: list[Message[object]] = field(default_factory=list)
     children: list[DeepSkillExecution] = field(default_factory=list)
     preceding_tool_responses: tuple[ToolMessage, ...] = ()
+    has_caller_checkpoint: bool = True
     _used_tools: list[ToolOutputReference] = field(
         default_factory=list, init=False, repr=False
     )
@@ -52,6 +54,9 @@ class DeepSkillExecution:
     @property
     def scope_id(self) -> str:
         return f"{self.opening_tool_call_id}:{self.opening_history_position}"
+
+    def bind_opening_position(self, position: int) -> None:
+        self.opening_history_position = position
 
     @property
     def used_tools(self) -> tuple[ToolOutputReference, ...]:
@@ -89,6 +94,8 @@ class DeepSkillExecution:
         opening_thinking: str | None = None,
         preceding_tool_responses: tuple[ToolMessage, ...] = (),
         opening_history_position: int = 0,
+        *,
+        has_caller_checkpoint: bool = True,
     ) -> DeepSkillExecution:
         return cls(
             skill=deepcopy(skill),
@@ -98,7 +105,32 @@ class DeepSkillExecution:
             opening_thinking=opening_thinking,
             opening_history_position=opening_history_position,
             preceding_tool_responses=deepcopy(preceding_tool_responses),
+            has_caller_checkpoint=has_caller_checkpoint,
         )
+
+    @classmethod
+    def from_completed(
+        cls,
+        skill: DeepSkill,
+        opening_tool_call_id: str,
+        *,
+        output: str,
+        start_index: int = 0,
+        end_index: int = 0,
+        history: Sequence[Message[object]] = (),
+        children: Sequence[DeepSkillExecution] = (),
+    ) -> DeepSkillExecution:
+        execution = cls(
+            skill=deepcopy(skill),
+            opening_tool_call_id=opening_tool_call_id,
+            start_index=start_index,
+            end_index=end_index,
+            output=output,
+            history=[message.copy() for message in history],
+            children=list(children),
+        )
+        execution._finished_clock = execution._started_clock
+        return execution
 
     def close(
         self,
@@ -231,6 +263,21 @@ class DeepSkillExecutionTracker:
             len(self._roots),
         )
         return execution
+
+    def restore(
+        self,
+        completed_roots: Sequence[DeepSkillExecution] = (),
+        active_chain: Sequence[DeepSkillExecution] = (),
+    ) -> None:
+        """Replace tracked roots and active stack from a validated restore snapshot."""
+        roots = list(completed_roots)
+        active = list(active_chain)
+        if active:
+            roots.append(active[0])
+            for parent, child in pairwise(active):
+                parent.add_child(child)
+        self._roots = roots
+        self._active = active
 
     def close(
         self,

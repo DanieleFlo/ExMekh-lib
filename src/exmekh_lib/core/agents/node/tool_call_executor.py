@@ -36,6 +36,7 @@ from exmekh_lib.core.models.tool_output_reference import ToolOutputReference
 from exmekh_lib.core.models.tool_result import ToolResult
 from exmekh_lib.core.models.user_message import UserMessage
 from exmekh_lib.core.models.xml_header import XmlHeader
+from exmekh_lib.core.tool_calls.execution_history import ExecutionHistory
 from exmekh_lib.core.tool_calls.execution_manager import (
     ExecutionLaunch,
     ExecutionSnapshot,
@@ -53,6 +54,7 @@ from exmekh_lib.utils.tool_errors import (
 )
 
 from .agentic_scope import AgenticScope
+from .skill_restore import SkillRestorePlan
 from .tool_call_resolver import ResolvedToolCall
 from .types import (
     CacheIdentity,
@@ -91,7 +93,7 @@ class ToolCallExecutor:
         )
         self._output_preparer = output_preparer
         self._exit_tool = exit_tool
-        self._depth = initial_depth
+        self._initial_depth = self._depth = initial_depth
         self._agentic_scope = agentic_scope
         self._exit_content_resolver = exit_content_resolver
         self._work_root = work_root if work_root is not None else Path.cwd()
@@ -137,6 +139,10 @@ class ToolCallExecutor:
         return self._skill_executions.active_path
 
     @property
+    def has_active_skill(self) -> bool:
+        return self._skill_executions.depth > 0
+
+    @property
     def skill_executions(self) -> tuple[DeepSkillExecution, ...]:
         return self._skill_executions.roots
 
@@ -150,6 +156,20 @@ class ToolCallExecutor:
 
     def rebase_active_history(self, index_map: tuple[int, ...]) -> None:
         self._skill_executions.rebase_active_history(index_map)
+
+    def restore_skills(
+        self,
+        plan: SkillRestorePlan,
+        execution_history: ExecutionHistory,
+    ) -> None:
+        for execution in plan.active:
+            opening = execution_history.ensure_call(
+                execution.name, execution.opening_tool_call_id
+            )
+            execution.bind_opening_position(opening.position)
+        self._skill_executions.restore(plan.completed, plan.active)
+        self._depth = self._initial_depth + self._skill_executions.depth
+        self._agentic_scope.acknowledge_extra()
 
     def is_directly_in_skill(self, name: str) -> bool:
         return self._skill_executions.is_current_skill(name)
@@ -691,7 +711,10 @@ class ToolCallExecutor:
             external_output=prepared_result.external_output,
         )
         self._depth = max(0, self._depth - 1)
-        self._agentic_scope.register_skill_return(execution.opening_tool_call_id)
+        self._agentic_scope.register_skill_return(
+            execution.opening_tool_call_id,
+            use_checkpoint=execution.has_caller_checkpoint,
+        )
         logger.info(
             RUNTIME_TEXT.closed_deep_skill_name_opening_call_id_start_index,
             execution.name,

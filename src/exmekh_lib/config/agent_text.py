@@ -71,6 +71,9 @@ class AgentText:
         "Deep skill execution is already closed"
     )
     deep_skill_must_be_deepskill: str = "deep_skill must be DeepSkill"
+    deep_skill_not_found_available_skills: str = (
+        "DeepSkill '{name}' not found. Available DeepSkills: {available_skills}"
+    )
     deep_tool_can_decorate_only_functions: str = (
         "@deep_tool can decorate only functions"
     )

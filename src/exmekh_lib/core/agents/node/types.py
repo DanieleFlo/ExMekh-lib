@@ -10,6 +10,7 @@ from exmekh_lib.core.models.tool_result import ToolResult
 from exmekh_lib.core.models.user_message import UserMessageContent
 from exmekh_lib.core.tool_calls.execution_manager import ExecutionSnapshot
 from exmekh_lib.core.tool_calls.output_runtime import ToolOutputDelivery
+from exmekh_lib.interfaces.message import Message
 
 type NodeUserMessage = UserMessageContent
 
@@ -108,3 +109,31 @@ class CacheIdentity:
     args: dict[str, Any]
     history_position: int
     thinking: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class RestoredSkillExecution:
+    """Completed deep-skill execution restored ahead of a resumed turn."""
+
+    name: str
+    output: str
+    opening_tool_call_id: str = ""
+    start_index: int = 0
+    end_index: int = 0
+    history: tuple[Message[object], ...] = ()
+    children: tuple[RestoredSkillExecution, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class RestoredSkillFrame:
+    """Active deep-skill scope to reopen after restoring message history.
+
+    ``start_index`` is the zero-based index within the ``messages`` passed
+    to ``restore_history`` (excluding the node's system message).
+    """
+
+    name: str
+    opening_tool_call_id: str
+    start_index: int
+    used_tools: tuple[ToolOutputReference, ...] = ()
+    children: tuple[RestoredSkillExecution, ...] = ()

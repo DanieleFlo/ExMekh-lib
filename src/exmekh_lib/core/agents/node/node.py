@@ -27,7 +27,7 @@ from exmekh_lib.interfaces.message import Message
 from exmekh_lib.interfaces.provider import Provider
 
 from .node_runtime import NodeRuntime, NodeRuntimeConfig
-from .types import NodeUserMessage
+from .types import NodeUserMessage, RestoredSkillExecution, RestoredSkillFrame
 
 
 class Node:
@@ -271,13 +271,21 @@ class Node:
         messages: Sequence[Message[Any]],
         restore_execution_state: Callable[[ExecutionHistory, NodeCache], None]
         | None = None,
+        *,
+        active_skills: Sequence[RestoredSkillFrame] = (),
+        completed_skills: Sequence[RestoredSkillExecution] = (),
     ) -> None:
-        """Restore a saved conversation before the next run."""
+        """Restore a saved conversation and optional skill scopes before the next run."""
         if self._runtime is None:
             raise RuntimeError(
                 RUNTIME_TEXT.node_must_be_initialized_before_restoring_history
             )
-        self._runtime.restore_history(messages, restore_execution_state)
+        self._runtime.restore_history(
+            messages,
+            restore_execution_state,
+            active_skills=active_skills,
+            completed_skills=completed_skills,
+        )
 
     @staticmethod
     def _validate_hds_name(name_hds: str) -> str:
