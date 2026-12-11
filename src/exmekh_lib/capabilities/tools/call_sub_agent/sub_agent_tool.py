@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING, Annotated, Any
 from xml.etree.ElementTree import Element, SubElement
 
 from exmekh_lib.config.runtime import RUNTIME
+from exmekh_lib.config.tool_examples import sub_agent_example
 from exmekh_lib.core.agents.tools.deep_tool import DeepTool
 from exmekh_lib.utils.xml import append_text_element, render_xml
 
@@ -52,8 +53,9 @@ class SubAgentTool(DeepTool):
             append_text_element(agent, "name", name)
             append_text_element(agent, "description", descriptions.get(name, ""))
         xml = render_xml(agents)
+        example = sub_agent_example(self._child_names[0])
         return RUNTIME.sub_agent_catalog_description.format(
-            description=RUNTIME.call_sub_agent_description,
+            description=f"{RUNTIME.call_sub_agent_description} {example}",
             names=", ".join(self._child_names),
             catalog=xml,
         )

@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import re
 import socket
 from pathlib import Path
 from unittest.mock import MagicMock
+from xml.etree import ElementTree
 
 import pytest
 from pydantic import BaseModel
 
+from exmekh_lib.config.file_editing import FILE_EDIT_FORMAT
 from exmekh_lib.core.agents.capabilities.defaults import BUILTIN_CAPABILITIES_PATH
 from exmekh_lib.core.agents.node import Node
 from exmekh_lib.core.cache.session_cache import SessionCache
@@ -69,6 +72,20 @@ class _ScriptedProvider(Provider):
     def call(self, request: ProviderRequest) -> ProviderResponse:
         self.requests.append(request)
         message, thinking = self.responses.pop(0)
+        calls = message.get_tool_calls() or []
+        if calls and calls[0].get_name() == "edit-file":
+            handler = request.interactive_handler
+            assert handler is not None
+            handler.begin()
+            reply = handler.prepare(
+                {
+                    "call_id": calls[0].get_id(),
+                    "request": {"edit_index": 1, "values": {"path": "settings.py"}},
+                },
+                {"behavior": FILE_EDIT_FORMAT.behavior},
+            )
+            assert reply["status"] == "provide", reply
+            handler.validate_completed(calls)
         return ProviderResponse(
             message, ModelThinking(thinking) if thinking is not None else None
         )
@@ -244,3 +261,90 @@ def test_full_skill_uses_every_tool_with_a_mock_provider(
             call.kwargs["url"] == STATISTICS_URL for call in crawl_page.call_args_list
         )
         assert crawl_page.call_args.kwargs["actions"][0]["url"] == MATH_URL
+
+
+def test_research_hands_off_edit_to_file_processing(tmp_path: Path) -> None:
+    target = tmp_path / "settings.py"
+    target.write_text("enabled = False\n", encoding="utf-8")
+    reason = "Inspect the current setting before proposing the edit."
+    handoff = "Update settings.py to enable the setting in file-processing."
+    steps = [
+        (_call("deep-thinking", "research"), None),
+        (_call("inspect-file", "evidence", path=target.name), reason),
+        (_call("exit_agent", "research-exit", text=handoff, items=[]), None),
+        (_call("file-processing", "editing"), None),
+        (_call("inspect-file", "inspect", path=target.name), None),
+        (
+            _call("read-file", "read", path=target.name, start_index=1, end_index=1),
+            None,
+        ),
+        (
+            _call(
+                "edit-file",
+                "edit",
+                edits=(
+                    '<exmekh_edit path="settings.py" id="123"/>enabled = False\n'
+                    '<exmekh_new_text id="123"/>enabled = True\n'
+                ),
+            ),
+            None,
+        ),
+        (
+            _call("exit_agent", "edit-exit", text="The setting is enabled.", items=[]),
+            None,
+        ),
+    ]
+    responses = [
+        (AssistantMessage(None, tool_calls=[call]), thinking)
+        for call, thinking in steps
+    ]
+    responses.append((AssistantMessage("Enabled."), None))
+    with SessionCache(tmp_path / "cache") as session:
+        provider = _ScriptedProvider(session, responses)
+        node = Node([BUILTIN_CAPABILITIES_PATH], name_hds="main")
+        node.initialize(provider, work_root=tmp_path)
+        response = node.run("Check the setting with deep-thinking, then enable it.")
+
+    requests = provider.requests
+    root_prompt = requests[0].get_messages()[0].get_message()
+    assert "Use get_execution_history" in root_prompt
+    assert "Use search_tool_outputs" in root_prompt
+    assert "Pass the result's id as output_id to read_tool_output" in root_prompt
+    for request_index, path, prompt in [
+        (0, "/", root_prompt),
+        (1, "/deep-thinking", _tool_messages(requests[1:2])["research"]),
+        (4, "/file-processing", _tool_messages(requests[4:5])["editing"]),
+    ]:
+        scope_match = re.search(
+            r"<active-scope>\s*<skill-path>.*?</active-scope>", prompt, re.S
+        )
+        assert scope_match is not None
+        scope = ElementTree.fromstring(scope_match[0])
+        assert scope.findtext("skill-path") == path
+        allowed = requests[request_index].get_extra()["agentic"]
+        assert set(filter(None, scope.findtext("allowed-tools").split(", "))) == set(
+            allowed["allowed_tools"]
+        )
+        assert set(filter(None, scope.findtext("allowed-skills").split(", "))) == set(
+            allowed["allowed_skills"]
+        )
+    research_scope = requests[2].get_extra()["agentic"]
+    assert "edit-file" not in research_scope["allowed_tools"]
+    assert "exit_agent" in research_scope["allowed_tools"]
+    evidence = _tool_messages(requests[2:3])["evidence"]
+    assert f"<thinking>{reason}</thinking>" in evidence
+    assert _xml_body(evidence)["ok"] is True
+
+    return_scope = requests[3].get_extra()["agentic"]
+    assert return_scope["operation"] == "return"
+    assert return_scope["skill_call_id"] == "research"
+    assert set(return_scope["allowed_skills"]) == {"deep-thinking", "file-processing"}
+    returned_outputs = _tool_messages(requests[3:4])
+    assert handoff in returned_outputs["research"]
+    assert "<used-tools" in returned_outputs["research"]
+    assert "evidence" not in returned_outputs
+
+    edit_result = _xml_body(_tool_messages(requests[7:8])["edit"])
+    assert edit_result["ok"] is True, edit_result
+    assert target.read_text(encoding="utf-8") == "enabled = True\n"
+    assert response.get_message() == "Enabled."

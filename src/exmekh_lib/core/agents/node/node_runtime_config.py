@@ -114,4 +114,4 @@ class NodeRuntimeConfig:
             content = (
                 f"{content}\n\n{self.exit_tool.render_prompt_section(context=context)}"
             )
-        return SystemMessage(content=content)
+        return SystemMessage(content=f"{content}\n\n{context.render_scope('/')}")

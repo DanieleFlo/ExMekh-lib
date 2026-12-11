@@ -4,6 +4,7 @@ from unittest.mock import patch
 
 import pytest
 
+from exmekh_lib.capabilities.tools.search_tool_outputs.query import ToolOutputQuery
 from exmekh_lib.capabilities.tools.search_tool_outputs.tool_call_search import (
     ToolCallSearch,
 )
@@ -19,6 +20,14 @@ from exmekh_lib.core.tool_calls import (
     ToolCallSaver,
 )
 from exmekh_lib.utils.file import read_json_from_path, write_json_atomically
+
+
+def test_output_search_uses_the_same_skill_path_filters_as_capability_search():
+    record = ToolCallRecord("inspect-file", "output", {}, "result", "/outer/inner")
+    assert ToolOutputQuery(skill_path="inner/").matches_scope(record)
+    assert ToolOutputQuery(skill_path="/outer//inner/").matches_scope(record)
+    assert not ToolOutputQuery(skill_path="/inner").matches_scope(record)
+    assert not ToolOutputQuery(skill_path="/").matches_scope(record)
 
 
 def test_tool_call_record_rejects_non_dictionary_execution_metadata():

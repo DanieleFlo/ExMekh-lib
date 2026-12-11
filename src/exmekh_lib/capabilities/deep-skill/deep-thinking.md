@@ -1,6 +1,6 @@
 ---
 description: >-
-  Open a scope for checked research and reasoning.
+  Open a scope for checked research and reasoning. Return to the caller for workspace changes.
   <if-tool name="search-web">Search web evidence.</if-tool>
   <if-tool name="read-web-page">Read web sources.</if-tool>
   <if-tool name="interact-web-page">Interact with web pages.</if-tool>
@@ -9,6 +9,7 @@ description: >-
   <if-tool name="logic-check">Verify formal conclusions with Z3.</if-tool>
   <if-tool name="logic-consistency">Check premise consistency.</if-tool>
   <if-tool name="logic-counterexample">Find formal counterexamples.</if-tool>
+  Example to open this skill for a claim that needs checking `{}`
 inherits-parent-tools: [inspect-file, read-file]
 optional-sub-tools:
   - search-web
@@ -24,6 +25,14 @@ optional-sub-tools:
 
 Check the next uncertain claim with the smallest available tool. State assumptions,
 seek counterexamples and distinguish observations from inference; hand off findings and references.
+
+Use the tools advertised for this scope. Once the evidence is sufficient, or the
+next action needs a tool outside this scope, call the exit tool shown below.
+Return the findings, relevant paths or output IDs, and the next action in `text`.
+For a pending file edit, state in the handoff that the edit is still pending and
+include the precise change the caller should apply. Return once you have the
+evidence needed for that handoff. Reuse an existing inspection or read result
+while the file is unchanged.
 
 <if-tool name="read-file" scope="direct">
 Use `inspect-file` to identify relevant regions of local evidence, then `read-file`

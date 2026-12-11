@@ -8,6 +8,7 @@ from typing import Final
 
 from exmekh_lib.config.agent_text import AGENT_TEXT
 from exmekh_lib.config.capabilities import CAPABILITY_FORMAT
+from exmekh_lib.config.tool_examples import with_tool_examples
 from exmekh_lib.core.agents.tools.decorator import (
     ToolDefinition,
     ToolFunction,
@@ -104,8 +105,14 @@ class DeepTools:
                     )
                 )
 
+            name = definition.name or tool_path.name
+            if (
+                tool_path.parent.parent.resolve()
+                == CAPABILITY_FORMAT.bundled_root.resolve()
+            ):
+                description = with_tool_examples(name, description)
             return DeepTool(
-                function, self._work_root, name=definition.name or tool_path.name
+                function, self._work_root, name=name, description=description
             )
         except Exception:
             self._module_importer.unload_module(tool_path)

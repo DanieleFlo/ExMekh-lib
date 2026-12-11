@@ -229,6 +229,12 @@ def test_variants_preserve_cases_schema_contracts_and_use_real_skill_instruction
         "anyOf": [{"type": "integer"}, {"type": "null"}]
     }
     inspection["required"].remove("read_from_line")
+    capability_search = new.pop("search_tool_name")
+    assert capability_search["properties"] == {
+        "query": {"type": "string"},
+        "skill_path": {"anyOf": [{"type": "string"}, {"type": "null"}]},
+    }
+    assert "query" in capability_search["required"]
     assert old == new
     settings = WorkflowSettings("model", tmp_path / "report.xml", tuple(CASES))
     for case in build_cases():

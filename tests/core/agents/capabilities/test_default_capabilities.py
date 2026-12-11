@@ -357,6 +357,7 @@ def test_harness_defaults_support_an_application_hds_with_real_tools(
         "read_tool_output",
         "control_tool_execution",
         "bash",
+        "search_tool_name",
     ]
 
 
@@ -688,6 +689,7 @@ def test_excluding_memory_readers_preserves_internal_cache(tmp_path: Path) -> No
         "file-processing",
         "control_tool_execution",
         "bash",
+        "search_tool_name",
     } | DEEP_THINKING_TOOLS | NATIVE_MEDIA_TOOLS | {
         "inspect-file",
         "read-file",

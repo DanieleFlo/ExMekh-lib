@@ -46,6 +46,9 @@ class ToolRuntimeContract:
 
 
 RUNTIME_CONTRACTS = {
+    DEFAULT_CAPABILITIES.search_tool_name: ToolRuntimeContract(
+        ("query", "skill_path"), dict, ("query",)
+    ),
     DEFAULT_CAPABILITIES.read_tool_output: ToolRuntimeContract(
         ("output_id", "cursor", "summary_mode"), PreformattedToolResult, ("output_id",)
     ),

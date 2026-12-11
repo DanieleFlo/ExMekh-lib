@@ -8,6 +8,13 @@ from dataclasses import dataclass
 
 from exmekh_lib.config.default_capabilities import DEFAULT_CAPABILITIES
 
+EDIT_MARKER_GUIDANCE = (
+    "Use the self-closing <exmekh_edit .../> and <exmekh_new_text .../> markers. "
+    "End the argument at the end of the replacement, or at the separator for an empty replacement. "
+    "Do not append </exmekh_new_text> or </exmekh_edit> as delimiters; "
+    "they would be written into the file as literal text."
+)
+
 
 @dataclass(frozen=True, slots=True)
 class FileEditingSettings:
@@ -42,12 +49,16 @@ class FileEditingSettings:
         "old_text does not start at a physical line boundary, including indentation."
     )
     conflict_error: str = "Edits of the same canonical file must use the initial snapshot without overlapping selections."
+    marker_guidance: str = EDIT_MARKER_GUIDANCE
     document_description: str = (
         'One string: <exmekh_edit path="file.txt" id="123" />old text'
         '<exmekh_new_text id="123"/>new text. The server supplies the opening ID; '
         "copy it into the separator; omit IDs only for unambiguous framing. "
         "Bodies are exact literal text: preserve whitespace/newlines; no entity or CDATA decoding. "
         "Append edits with fresh IDs; new text ends at the next opening or string end. "
+        f"{EDIT_MARKER_GUIDANCE} "
+        "To replace or remove a whole line, include its full text and newline in the old selection. "
+        "Omit line-number labels. "
         "Empty new text removes the selection, not the file. Insert by retaining an anchor "
         "in new text. Empty old text requires an existing empty file. No command tags."
     )
@@ -152,6 +163,7 @@ class FileEditingSettings:
             "Replace literal selections in existing text files. Requires visible inspect then read "
             "of unchanged content. Select unique text from line start, including indentation; "
             "initial-snapshot selections cannot overlap. Rejected resources prevent writes. "
+            f"{self.marker_guidance} "
             f'<if-tool name="{DEFAULT_CAPABILITIES.new_file}" scope="selected">'
             f"Use {DEFAULT_CAPABILITIES.new_file} to create a file.</if-tool> "
             f'<if-tool name="{DEFAULT_CAPABILITIES.delete_file}" scope="selected">'
@@ -166,7 +178,7 @@ class FileEditingSettings:
 
     argument_guidance: str = (
         "Supply one literal two-marker edits string. Inspect and read existing files "
-        "first."
+        f"first. {EDIT_MARKER_GUIDANCE}"
     )
 
     @property

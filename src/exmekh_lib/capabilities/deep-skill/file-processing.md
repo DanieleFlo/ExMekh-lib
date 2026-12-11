@@ -6,6 +6,7 @@ description: >-
   <if-tool name="edit-file">Edit.</if-tool>
   <if-tool name="new-file">Create.</if-tool>
   <if-tool name="delete-file">Delete.</if-tool>
+  Example to open this skill before editing a workspace file `{}`
 inherits-parent-tools: [inspect-file, read-file]
 optional-sub-tools:
   - edit-file
@@ -56,9 +57,11 @@ Check per-path results and current state before retrying failures; earlier delet
 </if-tool>
 <if-tool name="edit-file" scope="direct">
 `edit-file(edits)` changes existing text after inspect then read; both full results
-must remain visible for unchanged content. Follow the literal document syntax in its
-parameter documentation. Old text starts at a physical line boundary, includes indentation
-and occurs once globally; all selections use the initial snapshot and must not overlap.
+must remain visible for unchanged content. {{config.FILE_EDITING.marker_guidance}}
+To replace or remove a whole line, copy its full text and newline into the old
+selection. Omit the line-number labels from `read-file`.
+Old text starts at a physical line boundary, includes indentation and occurs once
+globally. All selections use the initial snapshot and must not overlap.
 Reinspect/reread after changes. Validation errors prevent writes; a later filesystem
 error can leave earlier files committed, so check reported effects before retrying.
 </if-tool>

@@ -12,6 +12,9 @@ from exmekh_lib.capabilities.tools.control_tool_execution.execution_control_tool
     ExecutionControlTool,
 )
 from exmekh_lib.capabilities.tools.read_tool_output.summary import SummaryMode
+from exmekh_lib.capabilities.tools.search_tool_name.tool import (
+    create_tool as create_capability_search_tool,
+)
 from exmekh_lib.config.history_compaction import HISTORY_COMPACTION
 from exmekh_lib.config.runtime import RUNTIME
 from exmekh_lib.config.runtime_text import RUNTIME_TEXT
@@ -62,6 +65,7 @@ from exmekh_lib.interfaces.event_handler import ProviderEventHandler
 from exmekh_lib.interfaces.message import Message
 from exmekh_lib.interfaces.provider import ProviderRequestRejectedError
 
+from .capability_search import CapabilitySearch
 from .node_runtime_config import NodeRuntimeConfig
 from .skill_restore import SkillRestorePlan
 from .thinking_annotation import ThinkingAnnotationResolver
@@ -134,6 +138,7 @@ class NodeRuntime(ProviderEventHandler):
             *self._memory_tools.tools,
             self._execution_control,
             BashTool(work_root=config.work_root),
+            create_capability_search_tool(self._search_tool_name, config.work_root),
         )
         harness_tools = _DefaultToolComposer(defaults).compose_runtime_tools(
             harness_tools
@@ -155,6 +160,7 @@ class NodeRuntime(ProviderEventHandler):
             exit_tool=capabilities.get_exit_tool(prepared.hds.get_exit_tool_name()),
             runtime_tools=self._runtime_tools,
         )
+        self._capability_search = CapabilitySearch(capabilities, self._runtime_tools)
         self._resolver = ToolCallResolver(
             capabilities,
             self._runtime_tools,
@@ -722,6 +728,13 @@ class NodeRuntime(ProviderEventHandler):
     def _execute_automatic_output_read(self, call: ToolCall) -> ToolExecutionResult:
         with self._executor.record_automatic_tool_call(call):
             return self._execute_tool_call(self._resolver.resolve(call))
+
+    def _search_tool_name(
+        self, query: str, skill_path: str | None = None
+    ) -> dict[str, object]:
+        return self._executor.search_capabilities(
+            self._capability_search, query, skill_path
+        )
 
     def _has_read_tool(self) -> bool:
         return any(

@@ -57,6 +57,7 @@ from exmekh_lib.interfaces.tokenizer import Tokenizer
 from exmekh_lib.utils.xml import stringify_tool_result
 from tests.event_handler import as_agent_handler
 from tests.tokenizer_support import StubTokenizer
+from tests.tool_result_support import parse_tool_result
 
 _RUNTIME_TOOL_NAMES = [
     "get_execution_history",
@@ -64,6 +65,7 @@ _RUNTIME_TOOL_NAMES = [
     "read_tool_output",
     "control_tool_execution",
     "bash",
+    "search_tool_name",
 ]
 
 
@@ -747,7 +749,13 @@ def test_skill_increments_depth_adds_exit_body_and_requires_a_tool(
     assert skill_message.get_tool_call_id() == "skill-call"
     assert skill_message.get_message() == (
         "Mock skill body\n\n<catalog />\n\n"
-        '<exit-tool name="exit_agent">Finish the agent</exit-tool>'
+        '<exit-tool name="exit_agent">Finish the agent</exit-tool>\n\n'
+        "<active-scope>\n"
+        "  <skill-path>/mock-skill</skill-path>\n"
+        "  <allowed-tools>bash, control_tool_execution, exit_agent, get_execution_history, "
+        "read_tool_output, search_tool_name, search_tool_outputs</allowed-tools>\n"
+        "  <allowed-skills></allowed-skills>\n"
+        "</active-scope>"
     )
     exit_message = cast(ToolMessage, provider.requests[2].get_messages()[-1])
     assert _output_body(exit_message.get_message()) == "done"
@@ -968,6 +976,101 @@ def test_malformed_exit_items_return_feedback_without_closing_skill(
     assert stringify_tool_result(failed_exit.result) == _output_body(
         provider.requests[2].get_messages()[-1].get_message()
     )
+
+
+@pytest.mark.parametrize("skill_path", ["nested-skill/", "/mock-skill//nested-skill/"])
+def test_search_tool_name_routes_to_a_skill_without_execution_history(
+    tmp_path: Path, skill_path: str
+) -> None:
+    provider = SequenceProvider(
+        [
+            AssistantMessage(
+                "", tool_calls=[_function_call("mock-skill", {}, call_id="skill")]
+            ),
+            AssistantMessage(
+                "",
+                tool_calls=[
+                    _function_call(
+                        "search_tool_name",
+                        {"query": "nested-sub-tool", "skill_path": skill_path},
+                        call_id="lookup",
+                    )
+                ],
+            ),
+            AssistantMessage(
+                "",
+                tool_calls=[
+                    _function_call(
+                        "exit_agent",
+                        {"text": "finished", "items": []},
+                        call_id="exit",
+                    )
+                ],
+            ),
+            AssistantMessage("final"),
+        ]
+    )
+    node = Node([_write_nested_capabilities(tmp_path)], name_hds="main")
+    node.initialize(provider, work_root=tmp_path)
+    assert node.run("start").get_message() == "final"
+    scope = provider.requests[1].get_extra()["agentic"]
+    assert "search_tool_name" in scope["allowed_tools"]
+    assert "nested-sub-tool" not in scope["allowed_tools"]
+    result = cast(ToolMessage, provider.requests[2].get_messages()[-1])
+    assert result.get_tool_call_id() == "lookup"
+    assert parse_tool_result(result.get_message()) == {
+        "status": "found",
+        "current_scope": "/mock-skill",
+        "matches": [
+            {
+                "name": "nested-sub-tool",
+                "skill_path": "/mock-skill/nested-skill",
+                "available_here": False,
+                "steps": ["nested-skill"],
+            }
+        ],
+    }
+
+
+def test_search_tool_name_matches_runtime_tool_descriptions(tmp_path: Path) -> None:
+    provider = SequenceProvider(
+        [
+            AssistantMessage(
+                "",
+                tool_calls=[
+                    _function_call(
+                        "search_tool_name",
+                        {"query": "fresh shell", "skill_path": "/"},
+                        call_id="lookup",
+                    )
+                ],
+            ),
+            AssistantMessage("final"),
+        ]
+    )
+    node = Node([_write_runnable_capabilities(tmp_path)], name_hds="main")
+    node.initialize(provider, work_root=tmp_path)
+    node.run("find the shell")
+    result = provider.requests[1].get_messages()[-1]
+    assert parse_tool_result(result.get_message())["matches"] == [
+        {"name": "bash", "skill_path": "/", "available_here": True, "steps": []}
+    ]
+
+
+def test_search_tool_can_be_excluded_from_the_harness(tmp_path: Path) -> None:
+    provider = SequenceProvider([AssistantMessage("final")])
+    node = Node(
+        name_hds="main",
+        default_capabilities=DefaultCapabilities(
+            include={"main"}, exclude={"search_tool_name"}
+        ),
+    )
+    node.initialize(provider, work_root=tmp_path)
+    node.run("finish")
+    request = provider.requests[0]
+    assert "search_tool_name" not in request.get_extra()["agentic"]["allowed_tools"]
+    assert "search_tool_name" not in request.get_tools().list_tools()
+    assert "search_tool_name" not in request.get_messages()[0].get_message()
 
 
 def test_agentic_scope_tracks_nested_skills_and_returns(tmp_path: Path) -> None:

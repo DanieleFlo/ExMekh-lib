@@ -4,6 +4,7 @@ import json
 from dataclasses import dataclass, field
 
 from exmekh_lib.config.runtime import RUNTIME
+from exmekh_lib.core.agents.deep_skill.paths import SkillPathFilter, split_skill_path
 from exmekh_lib.core.cache.tool_call_record import ToolCallRecord
 from exmekh_lib.utils.tool_errors import ToolInputError, ToolTypeError
 
@@ -16,6 +17,7 @@ class ToolOutputQuery:
     offset: int = 0
     limit: int = RUNTIME.memory_default_page_limit
     _terms: tuple[str, ...] = field(init=False, repr=False)
+    _scope: SkillPathFilter = field(init=False, repr=False)
 
     def __post_init__(self) -> None:
         if not isinstance(self.query, str):
@@ -32,11 +34,10 @@ class ToolOutputQuery:
                 RUNTIME.output_skill_path_required, code="invalid_output_filter"
             )
         tool = self._normalize_filter(self.tool_name)
-        path = self._normalize_filter(self.skill_path)
         object.__setattr__(self, "tool_name", tool)
-        object.__setattr__(
-            self, "skill_path", None if path is None else "/" + path.lstrip("/")
-        )
+        scope = SkillPathFilter.parse(self.skill_path)
+        object.__setattr__(self, "skill_path", scope.text)
+        object.__setattr__(self, "_scope", scope)
         if type(self.offset) is not int or self.offset < 0:
             raise ToolInputError(
                 RUNTIME.output_offset_required, code="invalid_output_filter"
@@ -59,7 +60,7 @@ class ToolOutputQuery:
 
     def matches_scope(self, record: ToolCallRecord) -> bool:
         return (self.tool_name is None or record.name == self.tool_name) and (
-            self.skill_path is None or record.skill_path == self.skill_path
+            self._scope.matches(split_skill_path(record.skill_path))
         )
 
     def missing_terms(self, record: ToolCallRecord) -> tuple[str, ...]:

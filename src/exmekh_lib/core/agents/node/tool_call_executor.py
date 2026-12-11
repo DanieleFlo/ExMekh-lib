@@ -54,6 +54,7 @@ from exmekh_lib.utils.tool_errors import (
 )
 
 from .agentic_scope import AgenticScope
+from .capability_search import CapabilitySearch
 from .skill_restore import SkillRestorePlan
 from .tool_call_resolver import ResolvedToolCall
 from .types import (
@@ -196,6 +197,17 @@ class ToolCallExecutor:
         )
         return extra
 
+    def search_capabilities(
+        self, search: CapabilitySearch, query: str, skill_path: str | None
+    ) -> dict[str, object]:
+        return search.find(
+            self._agentic_scope,
+            self._skill_executions.active_skills,
+            self._depth,
+            query,
+            skill_path,
+        )
+
     def acknowledge_agentic_extra(self) -> None:
         self._agentic_scope.acknowledge_extra()
 
@@ -281,6 +293,8 @@ class ToolCallExecutor:
             self._exit_tool.render_prompt_section(context=context),
             context=context,
         )
+        if context is not None:
+            content = f"{content}\n\n{context.render_scope(self.skill_path)}"
         tool_response = ToolMessage(
             content=content,
             tool_call_id=called_deep_skill.call_id,

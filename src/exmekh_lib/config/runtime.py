@@ -56,6 +56,15 @@ class RuntimeSettings:
     sub_agent_children_required: str = "SubAgentTool requires at least one child"
     sub_agent_duplicate_names: str = "Direct child HDS names must be unique: {names}"
     search_tool_name: str = DEFAULT_CAPABILITIES.search_tool_outputs
+    capability_search_tool_name: str = DEFAULT_CAPABILITIES.search_tool_name
+    capability_search_description: str = (
+        "Find where a tool or skill is available, even if it has never run. "
+        "Pass the exact name as query, or use keywords from its name or description. "
+        "If a tool is outside the current scope, follow the returned steps to leave "
+        "the current skill or open the skill that provides it. "
+        "Omit skill_path to search across the reachable skills. "
+        "Use '/' for root, a full path such as '/file-processing', or a bare skill name."
+    )
     unavailable_execution_message: str = (
         "Execution is unavailable in this runtime; it was not resumed. "
         "The saved running response is not a final result. "
@@ -130,6 +139,7 @@ class RuntimeSettings:
             {
                 self.history_tool_name,
                 self.search_tool_name,
+                self.capability_search_tool_name,
                 self.read_tool_name,
                 self.execution_tool_name,
                 self.bash_tool_name,
@@ -141,53 +151,75 @@ class RuntimeSettings:
     def harness_output_guidance(self) -> str:
         return (
             "<harness-output-guidance>\n"
-            "Here, open a skill with a tool call using its exact name; reading a file "
-            "does not open it. Skill-only tools require an open skill exposing them; "
-            "after exit, only the restored caller's tools are allowed.\n"
-            "Finish the scoped work, then call the configured exit tool to close one "
-            "level. At root, answer the user. Exit replaces the inner transcript with "
-            "the returned result: carry outcome, completed actions, essential facts, "
-            "references and next step in text. Reopening starts a new invocation; "
-            "reuse completed work instead of repeating it.\n"
-            "Plan for the next consumer: promote saved output IDs in items only if "
-            "the caller needs their full details immediately. If concise text suffices, "
-            "use items=[]. If another skill will use the details, return their ID/path "
-            "and purpose in text, use items=[], and retrieve them there. "
-            f'<if-tool name="{self.read_tool_name}">'
-            f"{self.read_tool_name}(output_id) retrieves results and saved steering "
-            "with attachments across scopes of this node; prefer canonical output IDs. "
+            "Use native calls with exact names. The tool registry includes schemas for "
+            "multiple scopes. The <active-scope> block lists the callable tools and skills "
+            "for the node's root or the skill that just opened. The skill catalog explains "
+            "the available capabilities. Call an allowed skill to enter it. If the next tool "
+            "belongs to an enclosing or sibling scope, use the configured exit tool now "
+            "and hand the next action back to the caller. Open a sibling from its caller. "
+            "Reuse sufficient evidence and avoid repeating completed calls.\n"
+            "A skill path identifies where a call ran within this node. '/' is the root "
+            "and '/outer/inner' is a nested skill. Reopening a skill uses the same path "
+            "for a new invocation. Workspace file paths identify files and go in the "
+            "file tool's path argument.\n"
+            "Read the <header> of a result before choosing the next call. The name and type "
+            "identify the original source, even when received through an output reader. "
+            "The id identifies the output. The tool-call-id identifies the execution. "
+            "Args, when shown, record the original inputs. Status describes the execution. "
+            "Response-type running or partial means work is active. Final delivers the "
+            "complete result. Check the body, including ok or errors, for the outcome. "
+            "Use thinking as a record of prior reasoning and apply the current scope and "
+            "latest user instruction when deciding what to do next.\n"
+            f'<if-tool name="{self.history_tool_name}">'
+            f"Use {self.history_tool_name} to list this node's calls and retrievable output IDs. "
             "</if-tool>"
             f'<if-tool name="{self.search_tool_name}">'
-            f"{self.search_tool_name} locates saved/running outputs across this node. "
-            "Omit skill_path unless you know the exact path. Use the result's id with read_tool_output."
+            f"Use {self.search_tool_name} to find saved or running outputs and saved steering "
+            "by keywords, tool name or skill_path. Use '/' for root, a full path for "
+            "one scope, or a bare skill name for any scope with that name. "
+            "Omit skill_path to search the whole node. "
+            "</if-tool>"
+            f'<if-tool name="{self.capability_search_tool_name}">'
+            f"Use {self.capability_search_tool_name} to find a capability and the steps to reach it. "
+            "</if-tool>"
+            f'<if-tool name="{self.read_tool_name}">'
+            f"Pass the result's id as output_id to {self.read_tool_name} to recover details "
+            "and attachments across scopes in this node. Use next-cursor for incremental reads. "
             "</if-tool>\n"
+            "A DeepSkill result with response-type final means the skill closed and the "
+            "caller is active again. Exit replaces the inner transcript with your handoff. "
+            "Put the outcome, facts, references and pending actions in text, including any "
+            "unfulfilled user steering. Used-tools lists saved output IDs with optional "
+            "previews. Promote full outputs in items when the caller needs them immediately. "
+            "Otherwise use items=[] and include relevant IDs and their purpose in text. "
+            "At root, act on any pending user request before answering. A research "
+            "handoff reporting a requested edit is a reason to open the editing skill. "
+            "Verify the tool result before treating the change as complete.\n"
             "Tools exposing execution_mode accept 'wait' (default) or 'background' "
             "(return immediately). wait_seconds defaults to "
             f"{self.default_tool_wait_seconds:g}, >0 and <={self.max_tool_wait_seconds:g}; "
             "null uses defaults. Wait expiry or user steering leaves work running. "
             "Skill navigation and control/read tools stay synchronous. "
             f'<if-tool name="{self.sub_agent_tool_name}">'
-            f"{self.sub_agent_tool_name} waits for a direct child's final answer; "
-            "that child has separate history and output IDs."
+            f"{self.sub_agent_tool_name} waits for a direct child's final answer. "
+            "The child has separate history and output IDs."
             "</if-tool>\n"
-            "Keep running work's original tool_call_id and output_id. "
             f'<if-tool name="{self.execution_tool_name}">'
-            f"{self.execution_tool_name} uses tool_call_id to wait (action='wait') "
-            "or request supported cancellation (action='cancel'); it does not read output. "
+            f"Use the original tool_call_id with {self.execution_tool_name} to wait "
+            "(action='wait') or request supported cancellation (action='cancel'). "
             "</if-tool>"
             f'<if-tool name="{self.read_tool_name}">'
-            "Read by output_id; use next-cursor for supported incremental reads. "
-            "Final reads suppress duplicate automatic delivery, which occurs only in "
-            "the original scope instance; after exit, read explicitly. "
+            "Read completed background work by output_id. Final reads suppress duplicate "
+            "automatic delivery, which occurs only in the original scope instance. Read "
+            "explicitly after exit. "
             "</if-tool>"
-            "Transient outputs expire with the runtime; jobs do not resume after restart.\n"
-            "Large output manifests list file paths. Use the paths from the latest read; "
-            "files_available=false identifies expired files. "
+            "Transient outputs expire with the runtime. Jobs do not resume after restart.\n"
+            "Large output manifests list file paths. Use the paths from the latest read. "
+            "Files_available=false identifies expired files. "
             f'<if-tool name="{DEFAULT_CAPABILITIES.read_file}" scope="reachable">'
             f"Inspect and read the listed files in order with {DEFAULT_CAPABILITIES.read_file} "
             "in a scope where it is available. "
             "</if-tool>"
-            "Check status and domain results separately: final does not mean success. "
             "Before retrying failed or partially delivered work, check effects already applied."
             "</harness-output-guidance>"
         )
@@ -234,7 +266,12 @@ class RuntimeSettings:
     search_tool_outputs_description: str = (
         "Find saved/running outputs and steering across this node's skills. "
         "query matches all keywords in arguments, metadata or available output text, ignoring case. "
-        "Omit skill_path to search all skills. Use '/' for root or '/deep-thinking' for one exact skill. "
+        "Omit skill_path to search all saved outputs. Use '/' for root or a full path "
+        "such as '/deep-thinking' for one exact scope, or a bare skill name for any "
+        "scope with that name. "
+        f'<if-tool name="{DEFAULT_CAPABILITIES.search_tool_name}">'
+        f"Use {DEFAULT_CAPABILITIES.search_tool_name} to find where a capability can be called. "
+        "</if-tool>"
         "tool_name is optional and exact. Continue with next-offset. Pass a result's id as "
         "output_id to read_tool_output for the full result or its file paths."
     )

@@ -124,6 +124,7 @@ def test_tools_text_matches_http_payload_and_includes_contextual_and_runtime_too
         "read_tool_output",
         "control_tool_execution",
         "bash",
+        "search_tool_name",
     ]
     assert by_name["mock-skill"]["description"] == 'Skill città <&> "ricerca" 🛠️'
     assert by_name["nested-skill"]["description"] == "Requires open skill 'mock-skill'."

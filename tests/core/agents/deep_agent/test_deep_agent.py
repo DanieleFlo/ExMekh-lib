@@ -300,6 +300,7 @@ def test_uses_root_hds_as_system_instructions(tmp_path: Path) -> None:
         "read_tool_output",
         "control_tool_execution",
         "bash",
+        "search_tool_name",
     ]
 
 

@@ -22,6 +22,18 @@ class CapabilityPromptContext:
     reachable_tools: frozenset[str]
     reachable_skills: frozenset[str]
 
+    def render_scope(self, skill_path: str) -> str:
+        scope = ET.Element("active-scope")
+        ET.SubElement(scope, "skill-path").text = skill_path
+        ET.SubElement(scope, "allowed-tools").text = ", ".join(
+            sorted(self.direct_tools)
+        )
+        ET.SubElement(scope, "allowed-skills").text = ", ".join(
+            sorted(self.direct_skills)
+        )
+        ET.indent(scope)
+        return ET.tostring(scope, encoding="unicode", short_empty_elements=False)
+
     def validate_references(
         self, names: Iterable[str], additional: Iterable[str] = ()
     ) -> None:

@@ -26,6 +26,7 @@ class DefaultCapabilityNames:
     exit_agent: str = "exit_agent"
     get_execution_history: str = "get_execution_history"
     search_tool_outputs: str = "search_tool_outputs"
+    search_tool_name: str = "search_tool_name"
     read_tool_output: str = "read_tool_output"
     control_tool_execution: str = "control_tool_execution"
     bash: str = "bash"

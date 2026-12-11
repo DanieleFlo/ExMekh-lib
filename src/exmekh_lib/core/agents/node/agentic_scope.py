@@ -47,6 +47,10 @@ class AgenticScope:
         return self._hds.get_name()
 
     @property
+    def exit_tool_name(self) -> str:
+        return self._exit_tool_name
+
+    @property
     def pending_return_call_id(self) -> str | None:
         return self._pending_return_skill_call_id
 
@@ -55,9 +59,7 @@ class AgenticScope:
         active_skills: tuple[DeepSkill, ...],
         depth: int,
     ) -> dict[str, dict[str, object]]:
-        capability = active_skills[-1] if active_skills else self._hds
-        allowed_tools = self.get_allowed_tool_names(active_skills, depth)
-        allowed_skills = list(capability.get_sub_skill_names())
+        allowed_tools, allowed_skills = self.allowed_capabilities(active_skills, depth)
 
         agentic: dict[str, object] = {
             "agent_context_id": self._agent_context_id,
@@ -80,9 +82,7 @@ class AgenticScope:
         depth: int,
     ) -> None:
         """Check calls against the same capabilities advertised to the provider."""
-        capability = active_skills[-1] if active_skills else self._hds
-        allowed_tools = self.get_allowed_tool_names(active_skills, depth)
-        allowed_skills = list(capability.get_sub_skill_names())
+        allowed_tools, allowed_skills = self.allowed_capabilities(active_skills, depth)
         allowed = set(allowed_tools) | set(allowed_skills)
         for call in calls:
             if call.get_name() not in allowed:
@@ -104,6 +104,15 @@ class AgenticScope:
 
     def acknowledge_extra(self) -> None:
         self._pending_return_skill_call_id = None
+
+    def allowed_capabilities(
+        self, active_skills: tuple[DeepSkill, ...], depth: int
+    ) -> tuple[list[str], list[str]]:
+        capability = active_skills[-1] if active_skills else self._hds
+        return (
+            self.get_allowed_tool_names(active_skills, depth),
+            list(capability.get_sub_skill_names()),
+        )
 
     def get_allowed_tool_names(
         self,

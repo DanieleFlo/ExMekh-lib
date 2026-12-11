@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
+from exmekh_lib.config.tool_examples import with_tool_examples
 from exmekh_lib.core.agents.capabilities.contracts import apply_runtime_contract
 from exmekh_lib.core.agents.capabilities.defaults import DefaultCapabilities
 from exmekh_lib.core.models.tool import Tool
@@ -21,15 +22,24 @@ class _DefaultToolComposer:
 
     def compose_runtime_tool(self, tool: Tool) -> Tool | None:
         if self._defaults is None:
-            return tool
+            return self._with_examples(tool)
         name = tool.get_name()
         if not self._defaults.includes(name):
             return None
         replacement = self._defaults.tool_override(name)
-        if replacement is not None:
-            replacement = apply_runtime_contract(replacement)
-        composed = self.apply_hooks(tool if replacement is None else replacement)
+        selected = (
+            self._with_examples(tool)
+            if replacement is None
+            else apply_runtime_contract(replacement)
+        )
+        composed = self.apply_hooks(selected)
         return composed.with_execution_policy_of(tool)
+
+    @staticmethod
+    def _with_examples(tool: Tool) -> Tool:
+        description = tool.get_description_template()
+        documented = with_tool_examples(tool.get_name(), description)
+        return tool if documented == description else tool.with_description(documented)
 
     def compose_runtime_tools(self, tools: Sequence[Tool]) -> tuple[Tool, ...]:
         composed = []
