@@ -258,11 +258,11 @@ def test_read_plan_and_executor_enforce_rendered_xml_budget_for_multiline_reads(
 
 def test_read_plan_handles_empty_and_unreadable_text(tmp_path):
     (tmp_path / "empty.txt").touch()
-    (tmp_path / "broken.json").write_text('{"x":')
+    (tmp_path / "binary.txt").write_bytes(b"\x00binary")
     assert inspect_file(tmp_path, "empty.txt")["read_plan"]["ranges"] == [
         {"start_index": 0, "end_index": 0, "tokens": 0}
     ]
-    assert "read_plan" not in inspect_file(tmp_path, "broken.json")
+    assert "read_plan" not in inspect_file(tmp_path, "binary.txt")
 
 
 def test_inspection_paginates_to_fit_the_rendered_xml_budget(tmp_path):

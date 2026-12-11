@@ -6,6 +6,7 @@ from xml.etree import ElementTree as ET
 import pytest
 
 from exmekh_lib.config.file_inspection import FILE_INSPECTION
+from exmekh_lib.core.agents.capabilities.contracts import RUNTIME_CONTRACTS
 from exmekh_lib.core.file_inspection.edit_filesystem import (
     delete_file,
     new_directory,
@@ -48,6 +49,71 @@ def test_root_can_inspect_and_read_a_workspace_file_without_opening_a_skill(tmp_
     result = node.run("read the first line")
     assert not result.skill_executions
     assert "First line" in result_for(provider.requests[-1], "read")["content"]
+
+
+@pytest.mark.parametrize("automatic_inspection", [False, True])
+def test_invalid_python_can_be_read_after_inspection(tmp_path, automatic_inspection):
+    filename = "broken.py"
+    broken_line = "__all__ = []</exmekh_new_text></exmekh_edit>"
+    (tmp_path / filename).write_text(f"# Module exports\n{broken_line}\n")
+    first_call = (
+        read_call("premature", path=filename)
+        if automatic_inspection
+        else call("inspect-file", "inspect", path=filename)
+    )
+    node, provider = make_node(
+        tmp_path,
+        [
+            open_files(),
+            batch(first_call),
+            batch(read_call(path=filename, start_index=2, end_index=2)),
+            AssistantMessage("done"),
+        ],
+    )
+    node.run("read the source line with the syntax error")
+
+    request = provider.requests[-1]
+    result = result_for(request, "read")
+    assert result["ok"], result
+    assert result["content"] == f"2: {broken_line}"
+    inspections = [m for m in replies(request) if m.get_name() == "inspect-file"]
+    assert len(inspections) == 1
+    inspection = parse_tool_result(inspections[0].get_message())
+    assert inspection["analysis_status"] == "invalid_format"
+    assert inspection["analysis"]["syntax_valid"] is False
+    assert inspection["analysis"]["error_line"] == 2
+    assert [
+        (r["start_index"], r["end_index"]) for r in inspection["read_plan"]["ranges"]
+    ] == [(1, 2)]
+    if automatic_inspection:
+        assert (
+            result_for(request, "premature")["error_kind"] == "file_inspection_required"
+        )
+    assert_paired(request.get_messages())
+
+
+def test_inspection_returns_metadata_for_files_above_the_byte_limit(tmp_path):
+    filename = "large.txt"
+    with (tmp_path / filename).open("wb") as stream:
+        stream.truncate(FILE_INSPECTION.max_file_bytes + 1)
+    local_report = inspect_file(tmp_path, filename)
+    contract = RUNTIME_CONTRACTS["inspect-file"]
+    assert contract.check_result("inspect-file", local_report) is local_report
+    assert local_report.evidence is None
+    node, provider = make_node(
+        tmp_path,
+        [
+            batch(call("inspect-file", "inspect", path=filename)),
+            AssistantMessage("done"),
+        ],
+    )
+    node.run("inspect the file")
+
+    report = result_for(provider.requests[-1], "inspect")
+    assert report["ok"], report
+    assert report["analysis_status"] == "skipped_limit"
+    assert report["size_bytes"] == FILE_INSPECTION.max_file_bytes + 1
+    assert "read_plan" not in report
 
 
 def test_read_recovery_does_not_escape_a_skill_closed_in_the_same_batch(tmp_path):

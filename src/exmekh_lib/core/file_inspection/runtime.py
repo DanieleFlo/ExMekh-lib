@@ -17,9 +17,8 @@ from exmekh_lib.core.models.assistant_message import (
 from exmekh_lib.core.models.tool_message import ToolMessage
 from exmekh_lib.core.tool_calls.execution_manager import ToolExecutionManager
 from exmekh_lib.interfaces.message import Message
-from exmekh_lib.utils.xml import stringify_tool_result
 
-from .evidence import InspectionEvidence, InspectionReport
+from .evidence import FileReport, InspectionEvidence
 from .reading import FileReadContext, file_read_context
 
 
@@ -38,19 +37,18 @@ class FileInspectionHistory:
         self._delivered: list[_DeliveredInspection] = []
 
     def record(self, call: ToolCall, report: object, response: ToolMessage) -> None:
-        if not isinstance(report, InspectionReport) or not report.evidence.successful:
+        if not isinstance(report, FileReport):
             return
-        if stringify_tool_result(report) != report.evidence.report_content:
-            return
-        # A summarized/filtered reply cannot stand in for the actual analysis.
-        if not response.get_message().endswith(report.evidence.report_content):
+        content = response.get_message()
+        evidence = report.delivered_evidence(content)
+        if evidence is None:
             return
         self._delivered.append(
             _DeliveredInspection(
                 deepcopy(call),
                 response.get_tool_call_id(),
-                response.get_message(),
-                report.evidence,
+                content,
+                evidence,
             )
         )
 

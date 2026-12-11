@@ -41,7 +41,7 @@ def inspect_file(
     read_from_line: int | None = None,
     settings: FileInspectionSettings = FILE_INSPECTION,
     output_settings: ToolOutputSettings | None = None,
-) -> dict[str, object]:
+) -> InspectionReport:
     if max_items is None:
         max_items = settings.default_max_items
     validate_selection(detailed, max_items, offset, query, read_from_line, settings)
@@ -67,9 +67,7 @@ def inspect_file(
     report = InspectionPresentation(snapshot, analysis, detailed, report_budget).fit(
         page, read_plan
     )
-    if snapshot.content is not None:
-        return InspectionReport(report, snapshot)
-    return report
+    return InspectionReport(report, snapshot, analysis)
 
 
 def _plan_reads(
@@ -80,7 +78,7 @@ def _plan_reads(
     budget: TokenTextBudget,
 ) -> ReadPlan | None:
     lines = analysis.lines
-    if lines is None or analysis.status != "complete":
+    if lines is None:
         return None
     end_line = len(lines)
     if start_line is not None and start_line > max(1, end_line):

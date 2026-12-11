@@ -1,12 +1,14 @@
 """Private proof of the exact bytes and report produced by an inspection."""
 
 from collections.abc import Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from pathlib import Path
+from typing import Self
 
 from exmekh_lib.utils.xml import stringify_tool_result
 
 from .lines import format_numbered_lines, selected_line_text
+from .models import Analysis
 from .workspace import FileSnapshot
 
 
@@ -30,28 +32,75 @@ class InspectionEvidence:
     def matches(self, path: Path, digest: bytes) -> bool:
         return self.successful and self.path == path and self.digest == digest
 
-
-class InspectionReport(dict[str, object]):
-    """A normal structured report; proof is never serialized to the model/cache."""
-
-    def __init__(self, report: dict[str, object], snapshot: FileSnapshot) -> None:
-        super().__init__(report)
-        assert snapshot.content is not None
-        self._evidence = InspectionEvidence(
+    @classmethod
+    def capture(
+        cls,
+        report: dict[str, object],
+        snapshot: FileSnapshot,
+        *,
+        readable: bool,
+        successful: bool,
+        source: str,
+        format_name: str = "",
+    ) -> Self | None:
+        if snapshot.content is None:
+            return None
+        return cls(
             snapshot.path,
             hash_content(snapshot.content),
             stringify_tool_result(report),
-            report.get("family") == "text",
-            report.get("analysis_status") in {"complete", "unsupported"},
-            format=str(report.get("format", "")),
+            readable=readable,
+            successful=successful,
+            source=source,
+            format=format_name,
         )
 
+
+class FileReport(dict[str, object]):
+    """Keep proof tied to the report without serializing it in the payload."""
+
+    def __init__(
+        self, report: dict[str, object], evidence: InspectionEvidence | None
+    ) -> None:
+        super().__init__(report)
+        self._evidence = evidence
+
     @property
-    def evidence(self) -> InspectionEvidence:
+    def evidence(self) -> InspectionEvidence | None:
         return self._evidence
 
+    def delivered_evidence(self, reply: str) -> InspectionEvidence | None:
+        """Require the original, unmodified report in the delivered message."""
+        evidence = self._evidence
+        if (
+            evidence is not None
+            and evidence.successful
+            and stringify_tool_result(self) == evidence.report_content
+            and reply.endswith(evidence.report_content)
+        ):
+            return evidence
+        return None
 
-class ReadReport(InspectionReport):
+
+class InspectionReport(FileReport):
+    """Carry a bounded analysis, including metadata-only results."""
+
+    def __init__(
+        self, report: dict[str, object], snapshot: FileSnapshot, analysis: Analysis
+    ) -> None:
+        readable = analysis.lines is not None
+        evidence = InspectionEvidence.capture(
+            report,
+            snapshot,
+            readable=readable,
+            successful=readable or analysis.status in {"complete", "unsupported"},
+            source="inspect",
+            format_name=analysis.format,
+        )
+        super().__init__(report, evidence)
+
+
+class ReadReport(FileReport):
     """Successful text reading, with proof of the snapshot actually delivered."""
 
     def __init__(
@@ -61,11 +110,12 @@ class ReadReport(InspectionReport):
         *,
         selected_text: str | None = None,
     ) -> None:
-        super().__init__(report, snapshot)
-        self._selected_text = selected_text
-        self._evidence = replace(
-            self._evidence, source="read", readable=True, successful=True
+        evidence = InspectionEvidence.capture(
+            report, snapshot, source="read", readable=True, successful=True
         )
+        assert evidence is not None
+        super().__init__(report, evidence)
+        self._selected_text = selected_text
 
     @staticmethod
     def text_payload(

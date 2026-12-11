@@ -493,6 +493,11 @@ Evidence is frozen at the generating batch boundary and revalidated against
 the file. Cached reports, summaries, IDs and history removed by skill exit or
 explicit compaction do not substitute for that evidence.
 
+For decoded text, a syntax warning still permits reads of the physical lines.
+The inspection keeps the parser diagnostic and supplies a bounded read plan.
+A metadata-only report describes the file and its limit without authorizing a
+read of bytes that were outside the inspection budget.
+
 ```mermaid
 sequenceDiagram
     participant M as Model in file-capable skill

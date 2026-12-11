@@ -787,9 +787,39 @@ def test_running_inspection_never_authorizes_read(tmp_path, text_file):
     assert_paired(provider.requests[-1].get_messages())
 
 
-def test_failed_analysis_keeps_private_hash_but_does_not_authorize_read(tmp_path):
-    (tmp_path / "broken.json").write_text('{"x":')
-    report = inspect_file(tmp_path, "broken.json")
+@pytest.mark.parametrize(
+    ("filename", "line"),
+    [("broken.json", '{"x":'), ("broken.yaml", "list: ["), ("broken.xml", "<root>")],
+)
+def test_structured_text_remains_readable_when_parsing_fails(tmp_path, filename, line):
+    (tmp_path / filename).write_text(line)
+    node, provider = make_node(
+        tmp_path,
+        [
+            open_files(),
+            batch(call("inspect-file", "inspect", path=filename)),
+            batch(read_call(path=filename)),
+            AssistantMessage("done"),
+        ],
+    )
+    node.run("read the malformed line")
+
+    request = provider.requests[-1]
+    report = result_for(request, "inspect")
+    assert report["analysis_status"] == "invalid_format"
+    assert "read_plan" in report
+    assert result_for(request, "read")["content"] == f"1: {line}"
+    assert [m.get_name() for m in replies(request)][-2:] == [
+        "inspect-file",
+        "read-file",
+    ]
+    assert_paired(request.get_messages())
+
+
+def test_invalid_archive_keeps_private_hash_without_authorizing_read(tmp_path):
+    filename = "broken.zip"
+    (tmp_path / filename).write_bytes(b"not a zip")
+    report = inspect_file(tmp_path, filename)
     assert isinstance(report, InspectionReport)
     assert report.evidence.digest
     assert not report.evidence.successful
@@ -797,8 +827,8 @@ def test_failed_analysis_keeps_private_hash_but_does_not_authorize_read(tmp_path
         tmp_path,
         [
             open_files(),
-            batch(call("inspect-file", "inspect", path="broken.json")),
-            batch(read_call(path="broken.json")),
+            batch(call("inspect-file", "inspect", path=filename)),
+            batch(read_call(path=filename)),
             AssistantMessage("done"),
         ],
     )
